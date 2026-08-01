@@ -1,0 +1,54 @@
+"""Generated content API schemas."""
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+from pydantic import Field
+
+from app.schemas.common import SchemaBase
+
+ExportFormat = Literal["txt", "markdown", "docx"]
+
+
+class ContentVersionResponse(SchemaBase):
+    id: uuid.UUID
+    version: str
+    title: str | None
+    content: str
+    metadata_json: str | None
+
+
+class GeneratedContentResponse(SchemaBase):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    knowledge_record_id: uuid.UUID
+    content_type: str
+    tone: str
+    status: str
+    progress_percent: int
+    error_message: str | None
+    versions: list[ContentVersionResponse] = Field(default_factory=list)
+
+
+class GeneratedContentListResponse(SchemaBase):
+    items: list[GeneratedContentResponse]
+    total: int
+
+
+class GenerateContentRequest(SchemaBase):
+    knowledge_record_id: uuid.UUID
+    content_types: list[str] = Field(min_length=1)
+    tone: str = "professional"
+    background: bool = True
+
+
+class RegenerateContentRequest(SchemaBase):
+    content_id: uuid.UUID
+    tone: str | None = None
+    versions: list[str] | None = None
+
+
+class GenerateContentResponse(SchemaBase):
+    items: list[GeneratedContentResponse]
+    enqueued: bool = False

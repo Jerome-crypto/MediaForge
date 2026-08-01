@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { NavigateFn } from "../App";
 import { CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { api } from "../../lib/api";
 
 interface Props {
   navigate: NavigateFn;
-  params?: { projectName?: string; outputs?: string[] };
+  params?: { projectId?: string; projectName?: string; outputs?: string[] };
 }
 
 const stages = [
@@ -22,15 +23,57 @@ export function GenerationScreen({ navigate, params }: Props) {
   const [currentStage, setCurrentStage] = useState(0);
   const [stageProgress, setStageProgress] = useState(0);
   const [done, setDone] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(false);
 
   const projectName = params?.projectName || "My Project";
+  const projectId = params?.projectId;
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    
+    // Trigger real content generation on backend
+    const triggerGenerations = async () => {
+      try {
+        const requestedOutputs = params?.outputs || ["social", "blog"];
+        for (const output of requestedOutputs) {
+          try {
+            await api.generateContent(projectId, output, `Generate professional ${output} content`);
+          } catch (e) {
+            console.warn(`Failed to generate ${output}:`, e);
+          }
+        }
+      } catch (err) {
+        console.error("Error triggering AI generation:", err);
+      }
+    };
+
+    triggerGenerations();
+
+    const poll = async () => {
+      try {
+        const assets = await api.listProjectAssets(projectId);
+        if (!cancelled && assets.total > 0) {
+          setAssetsReady(true);
+        }
+      } catch {
+        /* retry on next interval */
+      }
+    };
+    poll();
+    const interval = setInterval(poll, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [projectId]);
   const totalProgress = Math.round(((currentStage + stageProgress / 100) / stages.length) * 100);
   const remaining = Math.max(0, stages.slice(currentStage).reduce((a, s) => a + s.duration, 0) / 1000);
 
   useEffect(() => {
     if (done) return;
     const stage = stages[currentStage];
-    if (!stage) { setDone(true); return; }
+    if (!stage) {
+      setDone(true);
+      return;
+    }
 
     const interval = 80;
     const steps = stage.duration / interval;
@@ -43,8 +86,13 @@ export function GenerationScreen({ navigate, params }: Props) {
       if (p >= 100) {
         clearInterval(timer);
         setTimeout(() => {
-          if (currentStage + 1 >= stages.length) {
+          const atLastStage = currentStage + 1 >= stages.length;
+          const canFinish = atLastStage && (assetsReady || !projectId);
+          if (canFinish) {
             setDone(true);
+          } else if (atLastStage) {
+            setCurrentStage(currentStage);
+            setStageProgress(95);
           } else {
             setCurrentStage(s => s + 1);
             setStageProgress(0);
@@ -54,7 +102,7 @@ export function GenerationScreen({ navigate, params }: Props) {
     }, interval);
 
     return () => clearInterval(timer);
-  }, [currentStage, done]);
+  }, [currentStage, done, assetsReady, projectId]);
 
   if (done) {
     return (
@@ -79,7 +127,7 @@ export function GenerationScreen({ navigate, params }: Props) {
         </div>
 
         <button
-          onClick={() => navigate("workspace", { projectName })}
+          onClick={() => navigate("workspace", { projectId, projectName })}
           className="w-full max-w-sm mt-6 py-4 rounded-2xl text-white shadow-md transition-all hover:opacity-90"
           style={{ background: "#15803D", fontWeight: 600, fontSize: "15px" }}
         >

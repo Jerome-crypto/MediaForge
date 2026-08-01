@@ -1,0 +1,300 @@
+"""Narration application service."""
+from __future__ import annotations
+
+import uuid
+
+from app.ai.voice.context import (
+    extract_generated_content_text,
+    extract_podcast_script_text,
+    extract_story_text,
+)
+from app.ai.voice.engine import NarrationEngine
+from app.core.errors import NotFoundError, ValidationError
+from app.models.generated_content import GenerationStatus
+from app.models.podcast import PodcastStatus
+from app.models.story import StoryStatus
+from app.models.voice import (
+    Narration,
+    NarrationJobType,
+    NarrationSourceType,
+    NarrationStatus,
+    NarrationStyle,
+    Voice,
+)
+from app.repositories.generated_content import GeneratedContentRepository
+from app.repositories.podcast import PodcastRepository
+from app.repositories.project import ProjectRepository
+from app.repositories.story import StoryRepository
+from app.repositories.voice import NarrationRepository, VoiceRepository
+from app.schemas.voice import (
+    AudioAssetResponse,
+    GenerateNarrationRequest,
+    GenerateNarrationResponse,
+    NarrationJobResponse,
+    NarrationListResponse,
+    NarrationResponse,
+    VoiceListResponse,
+    VoicePreviewResponse,
+    VoiceResponse,
+)
+from app.storage.minio import AUDIO_PREVIEWS_BUCKET, NARRATIONS_BUCKET, VOICES_BUCKET, signed_url
+
+
+class NarrationService:
+    def __init__(
+        self,
+        voice_repo: VoiceRepository,
+        narration_repo: NarrationRepository,
+        project_repo: ProjectRepository,
+        story_repo: StoryRepository,
+        podcast_repo: PodcastRepository,
+        content_repo: GeneratedContentRepository,
+        engine: NarrationEngine | None = None,
+    ) -> None:
+        self._voices = voice_repo
+        self._narrations = narration_repo
+        self._projects = project_repo
+        self._stories = story_repo
+        self._podcasts = podcast_repo
+        self._content = content_repo
+        self._engine = engine or NarrationEngine()
+
+    async def list_voices(self) -> VoiceListResponse:
+        items = await self._voices.list_active()
+        return VoiceListResponse(
+            items=[self._voice_response(v) for v in items],
+            total=len(items),
+        )
+
+    async def get_voice(self, voice_id: uuid.UUID) -> VoiceResponse:
+        voice = await self._voices.get_by_id(voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+        return self._voice_response(voice)
+
+    async def preview_voice(self, voice_id: uuid.UUID) -> VoicePreviewResponse:
+        voice = await self._voices.get_by_id(voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+        if voice.sample_path:
+            return VoicePreviewResponse(
+                voice=self._voice_response(voice),
+                preview_url=signed_url(VOICES_BUCKET, voice.sample_path),
+                duration_seconds=15.0,
+            )
+        _wav, stored = await self._engine.generate_preview(voice)
+        sample_path = self._engine._audio.store_voice_sample(voice_id=voice.id, audio=_wav)
+        updated = await self._voices.update_sample_path(voice, sample_path)
+        return VoicePreviewResponse(
+            voice=self._voice_response(updated),
+            preview_url=stored.download_url or signed_url(AUDIO_PREVIEWS_BUCKET, stored.storage_path),
+            duration_seconds=stored.duration_seconds,
+        )
+
+    async def generate(
+        self, owner_id: uuid.UUID, payload: GenerateNarrationRequest
+    ) -> GenerateNarrationResponse:
+        project = await self._projects.get_by_id_for_owner(payload.project_id, owner_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        voice = await self._voices.get_by_id(payload.voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+
+        self._validate_style(payload.narration_style)
+        self._validate_source_type(payload.source_type)
+        self._validate_formats(payload.output_formats)
+
+        text, job_type = await self._resolve_source_text(owner_id, payload)
+
+        if payload.background:
+            from app.workers.jobs.voice import enqueue_narration_generation
+
+            pending = await self._narrations.create_pending(
+                project_id=payload.project_id,
+                voice_id=payload.voice_id,
+                source_type=payload.source_type,
+                narration_style=payload.narration_style,
+                source_text=text,
+                story_id=payload.story_id,
+                podcast_id=payload.podcast_id,
+                generated_content_id=payload.generated_content_id,
+                job_type=job_type,
+            )
+            enqueue_narration_generation(
+                str(pending.id),
+                payload.output_formats,
+            )
+            return GenerateNarrationResponse(item=self._to_response(pending), enqueued=True)
+
+        pending = await self._narrations.create_pending(
+            project_id=payload.project_id,
+            voice_id=payload.voice_id,
+            source_type=payload.source_type,
+            narration_style=payload.narration_style,
+            source_text=text,
+            story_id=payload.story_id,
+            podcast_id=payload.podcast_id,
+            generated_content_id=payload.generated_content_id,
+            job_type=job_type,
+        )
+        pending.status = NarrationStatus.PROCESSING.value
+        result = await self._engine.generate_narration(
+            voice=voice,
+            text=text,
+            narration_style=payload.narration_style,
+            project_id=payload.project_id,
+            narration_id=pending.id,
+            output_formats=payload.output_formats,
+        )
+        saved = await self._narrations.save_generation(pending, result, voice.id)
+        loaded = await self._narrations.get_by_id_for_owner(saved.id, owner_id)
+        if loaded is None:
+            raise NotFoundError("narration not found after save")
+        return GenerateNarrationResponse(item=self._to_response(loaded), enqueued=False)
+
+    async def get_by_id(self, owner_id: uuid.UUID, narration_id: uuid.UUID) -> NarrationResponse:
+        record = await self._narrations.get_by_id_for_owner(narration_id, owner_id)
+        if record is None:
+            raise NotFoundError("narration not found")
+        return self._to_response(record)
+
+    async def list_for_project(
+        self, owner_id: uuid.UUID, project_id: uuid.UUID
+    ) -> NarrationListResponse:
+        items = await self._narrations.list_for_project(project_id, owner_id)
+        return NarrationListResponse(items=[self._to_response(item) for item in items], total=len(items))
+
+    async def delete(self, owner_id: uuid.UUID, narration_id: uuid.UUID) -> None:
+        record = await self._narrations.get_by_id_for_owner(narration_id, owner_id)
+        if record is None:
+            raise NotFoundError("narration not found")
+        await self._narrations.delete(record)
+
+    async def _resolve_source_text(
+        self, owner_id: uuid.UUID, payload: GenerateNarrationRequest
+    ) -> tuple[str, str]:
+        source = payload.source_type
+        if source == NarrationSourceType.CUSTOM_TEXT.value:
+            if not payload.custom_text or not payload.custom_text.strip():
+                raise ValidationError("custom_text is required for custom_text source")
+            return payload.custom_text.strip(), NarrationJobType.NARRATION_GENERATION.value
+
+        if source == NarrationSourceType.STORY.value:
+            if payload.story_id is None:
+                raise ValidationError("story_id is required for story narration")
+            story = await self._stories.get_by_id_for_owner(payload.story_id, owner_id)
+            if story is None:
+                raise NotFoundError("story not found")
+            if story.status != StoryStatus.COMPLETED.value:
+                raise ValidationError("story is not ready for narration")
+            return extract_story_text(story), NarrationJobType.STORY_NARRATION.value
+
+        if source == NarrationSourceType.PODCAST_SCRIPT.value:
+            if payload.podcast_id is None:
+                raise ValidationError("podcast_id is required for podcast narration")
+            podcast = await self._podcasts.get_by_id_for_owner(payload.podcast_id, owner_id)
+            if podcast is None:
+                raise NotFoundError("podcast not found")
+            if podcast.status != PodcastStatus.COMPLETED.value:
+                raise ValidationError("podcast is not ready for narration")
+            return extract_podcast_script_text(podcast), NarrationJobType.PODCAST_NARRATION.value
+
+        if source in {
+            NarrationSourceType.BLOG_ARTICLE.value,
+            NarrationSourceType.IMPACT_STORY.value,
+        }:
+            if payload.generated_content_id is None:
+                raise ValidationError("generated_content_id is required for content narration")
+            content = await self._content.get_by_id_for_owner(payload.generated_content_id, owner_id)
+            if content is None:
+                raise NotFoundError("generated content not found")
+            if content.status != GenerationStatus.COMPLETED.value:
+                raise ValidationError("generated content is not ready for narration")
+            return extract_generated_content_text(content), NarrationJobType.NARRATION_GENERATION.value
+
+        raise ValidationError(f"unsupported source_type: {source}")
+
+    @staticmethod
+    def _validate_style(style: str) -> None:
+        allowed = {item.value for item in NarrationStyle}
+        if style not in allowed:
+            raise ValidationError(f"invalid narration_style. allowed: {sorted(allowed)}")
+
+    @staticmethod
+    def _validate_source_type(source_type: str) -> None:
+        allowed = {item.value for item in NarrationSourceType}
+        if source_type not in allowed:
+            raise ValidationError(f"invalid source_type. allowed: {sorted(allowed)}")
+
+    @staticmethod
+    def _validate_formats(formats: list[str]) -> None:
+        allowed = {"wav", "mp3"}
+        if not formats:
+            raise ValidationError("output_formats cannot be empty")
+        for fmt in formats:
+            if fmt not in allowed:
+                raise ValidationError(f"invalid output format: {fmt}")
+
+    @staticmethod
+    def _voice_response(voice: Voice) -> VoiceResponse:
+        preview_url = None
+        if voice.sample_path:
+            preview_url = signed_url(VOICES_BUCKET, voice.sample_path)
+        return VoiceResponse(
+            id=voice.id,
+            name=voice.name,
+            language=voice.language,
+            gender=voice.gender,
+            description=voice.description,
+            engine=voice.engine,
+            engine_voice_id=voice.engine_voice_id,
+            profile_type=voice.profile_type,
+            sample_path=voice.sample_path,
+            status=voice.status,
+            preview_url=preview_url,
+        )
+
+    @staticmethod
+    def _to_response(record: Narration) -> NarrationResponse:
+        voice = record.__dict__.get("voice")
+        audio_assets = record.__dict__.get("audio_assets") or []
+        jobs = record.__dict__.get("jobs") or []
+        return NarrationResponse(
+            id=record.id,
+            project_id=record.project_id,
+            voice_id=record.voice_id,
+            source_type=record.source_type,
+            narration_style=record.narration_style,
+            source_text=record.source_text,
+            story_id=record.story_id,
+            podcast_id=record.podcast_id,
+            generated_content_id=record.generated_content_id,
+            status=record.status,
+            progress_percent=record.progress_percent,
+            error_message=record.error_message,
+            voice=NarrationService._voice_response(voice) if voice else None,
+            audio_assets=[
+                AudioAssetResponse(
+                    id=item.id,
+                    format=item.format,
+                    storage_path=item.storage_path,
+                    duration_seconds=item.duration_seconds,
+                    file_size=item.file_size,
+                    content_type=item.content_type,
+                    download_url=signed_url(NARRATIONS_BUCKET, item.storage_path),
+                )
+                for item in audio_assets
+            ],
+            jobs=[
+                NarrationJobResponse(
+                    id=item.id,
+                    job_type=item.job_type,
+                    status=item.status,
+                    progress_percent=item.progress_percent,
+                    error_message=item.error_message,
+                )
+                for item in jobs
+            ],
+        )

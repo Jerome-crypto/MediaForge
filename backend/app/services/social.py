@@ -1,0 +1,145 @@
+"""Social Media Accounts & Direct Publishing application service."""
+from __future__ import annotations
+
+import random
+import uuid
+from datetime import datetime, timezone
+
+from app.core.errors import NotFoundError, ValidationError
+from app.repositories.project import ProjectRepository
+from app.repositories.social import SocialRepository
+from app.schemas.social import (
+    ConnectAccountRequest,
+    PublishPostRequest,
+    PublishPostResponse,
+    SocialAccountListResponse,
+    SocialAccountResponse,
+    SocialPublicationResponse,
+)
+
+
+class SocialService:
+    def __init__(self, social_repo: SocialRepository, project_repo: ProjectRepository) -> None:
+        self._social = social_repo
+        self._projects = project_repo
+
+    async def list_accounts(self, user_id: uuid.UUID) -> SocialAccountListResponse:
+        items = await self._social.list_for_user(user_id)
+        return SocialAccountListResponse(
+            items=[self._to_account_response(item) for item in items],
+            total=len(items),
+        )
+
+    async def connect_account(
+        self, user_id: uuid.UUID, payload: ConnectAccountRequest
+    ) -> SocialAccountResponse:
+        allowed_platforms = {"facebook", "linkedin", "twitter", "instagram", "youtube"}
+        platform = payload.platform.lower().strip()
+        if platform not in allowed_platforms:
+            raise ValidationError(f"unsupported platform: {platform}. Allowed: {sorted(allowed_platforms)}")
+
+        handle = payload.handle.strip()
+        if not handle:
+            raise ValidationError("handle is required")
+
+        account_name = payload.account_name or f"{platform.title()} Account ({handle})"
+        account = await self._social.create_account(
+            user_id=user_id,
+            platform=platform,
+            account_name=account_name,
+            handle=handle,
+        )
+        return self._to_account_response(account)
+
+    async def disconnect_account(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
+        account = await self._social.get_by_id(account_id, user_id)
+        if account is None:
+            raise NotFoundError("social account not found")
+        await self._social.delete_account(account)
+
+    async def publish_post(
+        self, user_id: uuid.UUID, payload: PublishPostRequest
+    ) -> PublishPostResponse:
+        project = await self._projects.get_by_id_for_owner(payload.project_id, user_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        publications: list[SocialPublicationResponse] = []
+        for account_id in payload.account_ids:
+            account = await self._social.get_by_id(account_id, user_id)
+            if account is None:
+                continue
+
+            # Direct publishing simulator URL generator
+            post_id = uuid.uuid4().hex[:10]
+            if account.platform == "linkedin":
+                post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
+            elif account.platform == "twitter":
+                post_url = f"https://x.com/{account.handle.replace('@', '')}/status/{random.randint(170000000000, 180000000000)}"
+            elif account.platform == "facebook":
+                post_url = f"https://facebook.com/{account.handle.replace('@', '')}/posts/{post_id}"
+            else:
+                post_url = f"https://{account.platform}.com/post/{post_id}"
+
+            pub = await self._social.create_publication(
+                project_id=payload.project_id,
+                content_id=payload.content_id,
+                social_account_id=account.id,
+                platform=account.platform,
+                post_text=payload.post_text,
+                post_url=post_url,
+            )
+            publications.append(
+                SocialPublicationResponse(
+                    id=pub.id,
+                    project_id=pub.project_id,
+                    content_id=pub.content_id,
+                    social_account_id=pub.social_account_id,
+                    platform=pub.platform,
+                    post_text=pub.post_text,
+                    post_url=pub.post_url,
+                    status=pub.status,
+                    published_at=pub.created_at if pub.created_at else datetime.now(timezone.utc),
+                )
+            )
+
+        return PublishPostResponse(
+            publications=publications,
+            total_published=len(publications),
+        )
+
+    async def list_project_publications(
+        self, user_id: uuid.UUID, project_id: uuid.UUID
+    ) -> list[SocialPublicationResponse]:
+        project = await self._projects.get_by_id_for_owner(project_id, user_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        items = await self._social.list_publications_for_project(project_id)
+        return [
+            SocialPublicationResponse(
+                id=item.id,
+                project_id=item.project_id,
+                content_id=item.content_id,
+                social_account_id=item.social_account_id,
+                platform=item.platform,
+                post_text=item.post_text,
+                post_url=item.post_url,
+                status=item.status,
+                published_at=item.created_at,
+            )
+            for item in items
+        ]
+
+    @staticmethod
+    def _to_account_response(account: any) -> SocialAccountResponse:
+        return SocialAccountResponse(
+            id=account.id,
+            user_id=account.user_id,
+            platform=account.platform,
+            account_name=account.account_name,
+            handle=account.handle,
+            status=account.status,
+            avatar_url=getattr(account, "avatar_url", None),
+            created_at=account.created_at if account.created_at else datetime.now(timezone.utc),
+        )

@@ -1,49 +1,39 @@
+import { useEffect, useState } from "react";
 import { NavigateFn } from "../App";
 import { CheckCircle2, Download, RefreshCw, Info, Bell } from "lucide-react";
+import { api, formatProjectDate } from "../../lib/api";
 
 interface Props { navigate: NavigateFn; }
 
-const notifications = [
-  {
-    id: 1, type: "success", icon: CheckCircle2, color: "#22C55E", bg: "#F0FDF4",
-    title: "Generation Complete",
-    body: "Hope Foundation Annual Report 2024 is ready — 6 outputs generated successfully.",
-    time: "2 hours ago", read: false,
-  },
-  {
-    id: 2, type: "success", icon: Download, color: "#15803D", bg: "#F0FDF4",
-    title: "Export Ready",
-    body: "Your Story Video (1080p MP4) is ready to download.",
-    time: "2 hours ago", read: false,
-  },
-  {
-    id: 3, type: "success", icon: CheckCircle2, color: "#22C55E", bg: "#F0FDF4",
-    title: "Generation Complete",
-    body: "Community Voices Podcast Ep. 14 is ready — 3 outputs generated.",
-    time: "Yesterday", read: true,
-  },
-  {
-    id: 4, type: "info", icon: RefreshCw, color: "#0EA5E9", bg: "#F0F9FF",
-    title: "Project Updated",
-    body: "Refugee Youth Stories generation has been queued and will start shortly.",
-    time: "2 days ago", read: true,
-  },
-  {
-    id: 5, type: "info", icon: Info, color: "#D97706", bg: "#FFFBEB",
-    title: "Storage Notice",
-    body: "You've used 4.2 GB of your 10 GB storage. Consider exporting and archiving older projects.",
-    time: "3 days ago", read: true,
-  },
-  {
-    id: 6, type: "success", icon: CheckCircle2, color: "#22C55E", bg: "#F0FDF4",
-    title: "Generation Complete",
-    body: "Education for All Campaign — 5 outputs ready.",
-    time: "May 30, 2025", read: true,
-  },
-];
-
 export function NotificationsScreen({ navigate }: Props) {
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.listProjects(10);
+        const dynamicNotes = res.items.map((p, i) => ({
+          id: p.id,
+          type: "success",
+          icon: CheckCircle2,
+          color: "#22C55E",
+          bg: "#F0FDF4",
+          title: `Project ${p.status === "active" ? "Active" : "Created"}`,
+          body: `"${p.title}" is ${p.status}. Content intelligence & output generation ready.`,
+          time: formatProjectDate(p.created_at),
+          read: i > 1,
+        }));
+        setItems(dynamicNotes);
+      } catch {
+        setItems([]);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const unreadCount = items.filter(n => !n.read).length;
 
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
@@ -58,12 +48,17 @@ export function NotificationsScreen({ navigate }: Props) {
               </p>
             )}
           </div>
-          <button style={{ fontSize: "13px", color: "#15803D", fontWeight: 600 }}>Mark all read</button>
+          <button
+            onClick={() => setItems(prev => prev.map(item => ({ ...item, read: true })))}
+            style={{ fontSize: "13px", color: "#15803D", fontWeight: 600 }}
+          >
+            Mark all read
+          </button>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-5">
-        {notifications.length === 0 ? (
+        {items.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20">
             <Bell size={36} style={{ color: "#CBD5E1", marginBottom: "12px" }} />
             <div style={{ fontSize: "15px", fontWeight: 600, color: "#334155" }}>All caught up</div>
@@ -71,7 +66,7 @@ export function NotificationsScreen({ navigate }: Props) {
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
-            {notifications.map(n => {
+            {items.map(n => {
               const Icon = n.icon;
               return (
                 <div

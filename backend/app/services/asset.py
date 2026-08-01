@@ -1,0 +1,158 @@
+"""Asset service — uploads, metadata, signed URLs."""
+from __future__ import annotations
+
+import mimetypes
+import uuid
+from pathlib import Path
+
+from fastapi import UploadFile
+
+from app.core.errors import NotFoundError, ValidationError
+from app.models.asset import Asset, AssetType
+from app.repositories.asset import AssetRepository
+from app.repositories.project import ProjectRepository
+from app.schemas.asset import AssetListResponse, AssetResponse
+from app.storage.minio import UPLOADS_BUCKET, put_object, signed_url
+
+# Extension and MIME fallbacks for document detection.
+_DOCUMENT_EXTENSIONS = {
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".txt",
+    ".md",
+    ".rtf",
+    ".odt",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".csv",
+}
+
+_DOCUMENT_MIME_PREFIXES = (
+    "application/pdf",
+    "application/msword",
+    "application/vnd.",
+    "text/",
+)
+
+
+class AssetService:
+    MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
+
+    def __init__(
+        self,
+        asset_repo: AssetRepository,
+        project_repo: ProjectRepository,
+    ) -> None:
+        self._assets = asset_repo
+        self._projects = project_repo
+
+    async def upload_asset(
+        self,
+        owner_id: uuid.UUID,
+        project_id: uuid.UUID,
+        upload: UploadFile,
+    ) -> AssetResponse:
+        project = await self._projects.get_by_id_for_owner(project_id, owner_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        if not upload.filename:
+            raise ValidationError("filename is required")
+
+        body = await upload.read()
+        if not body:
+            raise ValidationError("file is empty")
+        if len(body) > self.MAX_UPLOAD_BYTES:
+            raise ValidationError("file exceeds maximum upload size")
+
+        mime_type = upload.content_type or mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
+        file_type = self._detect_asset_type(mime_type, upload.filename)
+
+        asset_id = uuid.uuid4()
+        safe_name = self._safe_filename(upload.filename)
+        storage_path = f"{project_id}/{asset_id}/{safe_name}"
+
+        put_object(UPLOADS_BUCKET, storage_path, body, content_type=mime_type)
+
+        asset = await self._assets.create(
+            project_id=project_id,
+            file_name=safe_name,
+            original_filename=upload.filename,
+            file_type=file_type,
+            mime_type=mime_type,
+            storage_path=storage_path,
+            size=len(body),
+        )
+        response = self._to_response(asset)
+
+        if file_type in (AssetType.AUDIO, AssetType.VIDEO):
+            from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
+
+            enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+
+        if file_type in (AssetType.VIDEO, AssetType.IMAGE):
+            from app.workers.jobs.media_intelligence import enqueue_media_intelligence
+
+            enqueue_media_intelligence(str(asset.id))
+
+        return response
+
+    async def get_asset(self, owner_id: uuid.UUID, asset_id: uuid.UUID) -> AssetResponse:
+        asset = await self._assets.get_by_id_for_owner(asset_id, owner_id)
+        if asset is None:
+            raise NotFoundError("asset not found")
+        return self._to_response(asset)
+
+    async def list_project_assets(
+        self, owner_id: uuid.UUID, project_id: uuid.UUID
+    ) -> AssetListResponse:
+        project = await self._projects.get_by_id_for_owner(project_id, owner_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        items = await self._assets.list_for_project(project_id, owner_id)
+        return AssetListResponse(
+            items=[self._to_response(a) for a in items],
+            total=len(items),
+        )
+
+    def _to_response(self, asset: Asset) -> AssetResponse:
+        return AssetResponse(
+            id=asset.id,
+            project_id=asset.project_id,
+            file_name=asset.file_name,
+            original_filename=asset.original_filename,
+            file_type=asset.file_type,
+            mime_type=asset.mime_type,
+            size=asset.size,
+            download_url=signed_url(UPLOADS_BUCKET, asset.storage_path),
+            created_at=asset.created_at,
+        )
+
+    @staticmethod
+    def _detect_asset_type(mime_type: str, filename: str) -> AssetType:
+        mime = mime_type.lower()
+        if mime.startswith("video/"):
+            return AssetType.VIDEO
+        if mime.startswith("audio/"):
+            return AssetType.AUDIO
+        if mime.startswith("image/"):
+            return AssetType.IMAGE
+
+        ext = Path(filename).suffix.lower()
+        if ext in _DOCUMENT_EXTENSIONS:
+            return AssetType.DOCUMENT
+        if any(mime.startswith(prefix) for prefix in _DOCUMENT_MIME_PREFIXES):
+            return AssetType.DOCUMENT
+
+        raise ValidationError(
+            f"unsupported file type: {mime_type}. Supported: video, audio, image, document"
+        )
+
+    @staticmethod
+    def _safe_filename(filename: str) -> str:
+        name = Path(filename).name
+        return name.replace(" ", "_") or "upload"

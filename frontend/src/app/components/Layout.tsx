@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import {
   Home, FolderOpen, Plus, LayoutTemplate, User,
-  Mic, Bell, LogOut, Settings
+  Mic, Bell, LogOut, Settings, Cpu
 } from "lucide-react";
 import { NavigateFn } from "../App";
 
@@ -24,6 +24,7 @@ const sidebarItems = [
   { id: "library", label: "Projects", icon: FolderOpen },
   { id: "templates", label: "Templates", icon: LayoutTemplate },
   { id: "voices", label: "Voice Studio", icon: Mic },
+  { id: "ai-settings", label: "AI Settings", icon: Cpu },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "profile", label: "Profile", icon: User },
 ];

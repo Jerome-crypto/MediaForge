@@ -1,21 +1,53 @@
 import { useState } from "react";
 import { NavigateFn } from "../App";
-import { Eye, EyeOff, ArrowLeft, Chrome } from "lucide-react";
+import { Eye, EyeOff, ArrowLeft, Chrome, Loader2 } from "lucide-react";
+import { api, ApiError } from "../../lib/api";
+import type { User } from "../../lib/types";
 
 interface Props {
   mode: "signin" | "signup";
   navigate: NavigateFn;
+  onAuthSuccess: (user: User) => void;
 }
 
 const accountTypes = ["NGO", "Business", "School", "Church", "Creator", "Other"];
 
-export function AuthScreens({ mode, navigate }: Props) {
+export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [selectedType, setSelectedType] = useState("NGO");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [org, setOrg] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async () => {
+    setError(null);
+    if (!email || !password || (mode === "signup" && !name)) {
+      setError("Please fill in all required fields.");
+      return;
+    }
+    setLoading(true);
+    try {
+      if (mode === "signup") {
+        await api.register(name, email, password);
+        await api.login(email, password);
+      } else {
+        await api.login(email, password);
+      }
+      const me = await api.getMe();
+      onAuthSuccess(me);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.status === 0 ? err.message : err.message);
+      } else {
+        setError("Authentication failed. Check your credentials.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const inputStyle = {
     width: "100%", padding: "14px 16px", borderRadius: "12px",
@@ -134,11 +166,19 @@ export function AuthScreens({ mode, navigate }: Props) {
           </div>
         )}
 
+        {error && (
+          <div className="p-3 rounded-xl" style={{ background: "#FEF2F2", color: "#B91C1C", fontSize: "13px" }}>
+            {error}
+          </div>
+        )}
+
         <button
-          onClick={() => navigate("dashboard")}
-          className="w-full py-4 rounded-2xl text-white transition-all hover:opacity-90 shadow-md mt-2"
-          style={{ background: "#15803D", fontWeight: 600, fontSize: "15px" }}
+          onClick={handleSubmit}
+          disabled={loading}
+          className="w-full py-4 rounded-2xl text-white transition-all hover:opacity-90 shadow-md mt-2 flex items-center justify-center gap-2"
+          style={{ background: loading ? "#86EFAC" : "#15803D", fontWeight: 600, fontSize: "15px" }}
         >
+          {loading && <Loader2 size={18} className="animate-spin" />}
           {mode === "signin" ? "Sign In" : "Create Account"}
         </button>
 
