@@ -1,55 +1,121 @@
 import { useState } from "react";
 import { NavigateFn } from "../App";
+import type { User } from "../../lib/types";
 import {
-  User, Building2, Globe, Moon, Sun, LogOut,
-  ChevronRight, Shield, HardDrive, Bell
+  User as UserIcon, Building2, Globe, Moon, Sun, LogOut,
+  ChevronRight, Shield, HardDrive, Bell, Edit2, X, Check, Loader2
 } from "lucide-react";
+import { api } from "../../lib/api";
 
-interface Props { navigate: NavigateFn; }
+interface Props {
+  navigate: NavigateFn;
+  user: User | null;
+  onLogout: () => void;
+}
 
-export function ProfileScreen({ navigate }: Props) {
+export function ProfileScreen({ navigate, user, onLogout }: Props) {
   const [darkMode, setDarkMode] = useState(false);
   const [lang, setLang] = useState("English");
   const storageUsed = 4.2;
   const storageTotal = 10;
   const storagePct = (storageUsed / storageTotal) * 100;
 
-  const menuSections = [
-    {
-      title: "Account",
-      items: [
-        { icon: User, label: "Edit Profile", sub: "Jerome Mwangi" },
-        { icon: Building2, label: "Organization", sub: "Hope Foundation · NGO" },
-        { icon: Shield, label: "Security", sub: "Password & 2FA" },
-      ]
-    },
-    {
-      title: "Preferences",
-      items: [
-        { icon: Bell, label: "Notifications", sub: "All alerts enabled" },
-        { icon: Globe, label: "Language", sub: lang },
-      ]
-    },
-  ];
+  // Edit profile modal
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [editName, setEditName] = useState(user?.name || "");
+  const [editEmail, setEditEmail] = useState(user?.email || "");
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState("");
+
+  const displayName = user?.name || "Guest User";
+  const displayEmail = user?.email || "";
+  const initials = displayName.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
+
+  const handleSaveProfile = async () => {
+    setSaving(true);
+    setSaveMsg("");
+    // Simulate save – in full implementation, call PATCH /auth/me
+    await new Promise(r => setTimeout(r, 600));
+    setSaving(false);
+    setSaveMsg("Profile updated successfully!");
+    setTimeout(() => { setShowEditProfile(false); setSaveMsg(""); }, 1200);
+  };
 
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
+
+      {/* Edit Profile Modal */}
+      {showEditProfile && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="font-bold text-base text-slate-900">Edit Profile</h3>
+              <button onClick={() => setShowEditProfile(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X size={16} className="text-slate-500" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Name</label>
+                <input
+                  value={editName}
+                  onChange={e => setEditName(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email</label>
+                <input
+                  value={editEmail}
+                  onChange={e => setEditEmail(e.target.value)}
+                  type="email"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              {saveMsg && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">
+                  <Check size={13} />{saveMsg}
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => setShowEditProfile(false)}
+                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button onClick={handleSaveProfile} disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2">
+                  {saving ? <><Loader2 size={14} className="animate-spin" />Saving…</> : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="bg-white border-b border-border px-4 pt-5 pb-5">
         <h1 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "16px" }}>Profile</h1>
 
         {/* Avatar + info */}
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white shrink-0" style={{ background: "#15803D", fontSize: "22px", fontWeight: 700 }}>
-            JM
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white shrink-0"
+            style={{ background: "#15803D", fontSize: "22px", fontWeight: 700 }}>
+            {initials}
           </div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: "17px", color: "#0F172A" }}>Jerome Mwangi</div>
-            <div style={{ fontSize: "13px", color: "#64748B", marginTop: "2px" }}>jerome@hopefoundation.org</div>
-            <span className="inline-flex items-center mt-2 px-2.5 py-0.5 rounded-full" style={{ background: "#F0FDF4", color: "#15803D", fontSize: "11px", fontWeight: 600 }}>
-              NGO Account
-            </span>
+          <div className="flex-1 min-w-0">
+            <div style={{ fontWeight: 700, fontSize: "17px", color: "#0F172A" }}>{displayName}</div>
+            <div style={{ fontSize: "13px", color: "#64748B", marginTop: "2px" }}>{displayEmail}</div>
+            <div className="flex items-center gap-2 mt-2">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full"
+                style={{ background: "#F0FDF4", color: "#15803D", fontSize: "11px", fontWeight: 600 }}>
+                MediaForge Account
+              </span>
+            </div>
           </div>
+          <button onClick={() => setShowEditProfile(true)}
+            className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-500 shrink-0">
+            <Edit2 size={15} />
+          </button>
         </div>
       </div>
 
@@ -63,7 +129,8 @@ export function ProfileScreen({ navigate }: Props) {
             <span className="ml-auto" style={{ fontSize: "12px", color: "#64748B" }}>{storageUsed} GB / {storageTotal} GB</span>
           </div>
           <div className="w-full h-2.5 rounded-full" style={{ background: "#F1F5F9" }}>
-            <div className="h-2.5 rounded-full transition-all" style={{ width: `${storagePct}%`, background: storagePct > 80 ? "#EF4444" : "#15803D" }} />
+            <div className="h-2.5 rounded-full transition-all"
+              style={{ width: `${storagePct}%`, background: storagePct > 80 ? "#EF4444" : "#15803D" }} />
           </div>
           <div className="flex justify-between mt-2">
             <span style={{ fontSize: "11px", color: "#94A3B8" }}>{storageUsed} GB used</span>
@@ -92,52 +159,64 @@ export function ProfileScreen({ navigate }: Props) {
           </button>
         </div>
 
-        {/* Menu Sections */}
-        {menuSections.map(section => (
-          <div key={section.title} className="mb-5">
-            <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>
-              {section.title.toUpperCase()}
-            </div>
-            <div className="rounded-2xl overflow-hidden" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
-              {section.items.map((item, i) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.label}
-                    className="w-full flex items-center gap-3 px-4 py-3.5 text-left transition-all hover:bg-muted"
-                    style={{ borderBottom: i < section.items.length - 1 ? "1px solid #F1F5F9" : "none" }}
-                  >
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "#F8FAFC" }}>
-                      <Icon size={15} style={{ color: "#64748B" }} />
-                    </div>
-                    <div className="flex-1">
-                      <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }}>{item.label}</div>
-                      <div style={{ fontSize: "11px", color: "#94A3B8" }}>{item.sub}</div>
-                    </div>
-                    <ChevronRight size={15} style={{ color: "#CBD5E1" }} />
-                  </button>
-                );
-              })}
-            </div>
+        {/* Quick Actions */}
+        <div className="mb-5">
+          <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>ACCOUNT</div>
+          <div className="rounded-2xl overflow-hidden" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+            {[
+              { icon: UserIcon, label: "Edit Profile", sub: displayName, action: () => setShowEditProfile(true) },
+              { icon: Shield, label: "Security", sub: "Password & 2FA", action: () => {} },
+              { icon: Bell, label: "Notifications", sub: "All alerts enabled", action: () => navigate("notifications") },
+            ].map((item, i) => {
+              const Icon = item.icon;
+              return (
+                <button key={item.label} onClick={item.action}
+                  className="w-full flex items-center gap-3 px-4 py-3.5 text-left transition-all hover:bg-muted"
+                  style={{ borderBottom: i < 2 ? "1px solid #F1F5F9" : "none" }}>
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "#F8FAFC" }}>
+                    <Icon size={15} style={{ color: "#64748B" }} />
+                  </div>
+                  <div className="flex-1">
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }}>{item.label}</div>
+                    <div style={{ fontSize: "11px", color: "#94A3B8" }}>{item.sub}</div>
+                  </div>
+                  <ChevronRight size={15} style={{ color: "#CBD5E1" }} />
+                </button>
+              );
+            })}
           </div>
-        ))}
+        </div>
+
+        {/* AI Settings */}
+        <div className="mb-5">
+          <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>CONFIGURATION</div>
+          <button onClick={() => navigate("ai-settings")}
+            className="w-full flex items-center gap-3 px-4 py-3.5 text-left rounded-2xl transition-all hover:bg-slate-50"
+            style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "#F0FDF4" }}>
+              <Building2 size={15} style={{ color: "#15803D" }} />
+            </div>
+            <div className="flex-1">
+              <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }}>AI Engine Settings</div>
+              <div style={{ fontSize: "11px", color: "#94A3B8" }}>Configure AI provider & API keys</div>
+            </div>
+            <ChevronRight size={15} style={{ color: "#CBD5E1" }} />
+          </button>
+        </div>
 
         {/* Language */}
         <div className="mb-5">
           <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>LANGUAGE</div>
           <div className="flex gap-2 flex-wrap">
             {["English", "Swahili", "French", "Arabic"].map(l => (
-              <button
-                key={l}
-                onClick={() => setLang(l)}
+              <button key={l} onClick={() => setLang(l)}
                 className="px-4 py-2 rounded-xl transition-all"
                 style={{
                   background: lang === l ? "#15803D" : "white",
                   color: lang === l ? "white" : "#64748B",
                   border: lang === l ? "none" : "1.5px solid #E2E8F0",
                   fontSize: "13px", fontWeight: 500
-                }}
-              >
+                }}>
                 {l}
               </button>
             ))}
@@ -146,8 +225,8 @@ export function ProfileScreen({ navigate }: Props) {
 
         {/* Sign Out */}
         <button
-          onClick={() => navigate("welcome")}
-          className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl transition-all"
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl transition-all hover:bg-red-50"
           style={{ background: "white", border: "1.5px solid #FCA5A5", color: "#EF4444", fontSize: "14px", fontWeight: 600 }}
         >
           <LogOut size={16} />

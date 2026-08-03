@@ -28,19 +28,27 @@ class OpenAICompatibleProvider:
     ) -> None:
         self._settings = settings or get_settings()
         
-        provider_type = self._settings.llm_provider_type
+        provider_type = self._settings.llm_provider_type.lower()
         
         if api_key:
             self._api_key = api_key
+        elif provider_type in ("grok", "xai") and self._settings.grok_api_key:
+            self._api_key = self._settings.grok_api_key
         elif provider_type == "groq" and self._settings.groq_api_key:
             self._api_key = self._settings.groq_api_key
+        elif provider_type == "openai" and self._settings.openai_api_key:
+            self._api_key = self._settings.openai_api_key
         else:
             self._api_key = self._settings.llm_api_key
 
         if base_url:
             self._base_url = base_url.rstrip("/")
+        elif provider_type in ("grok", "xai"):
+            self._base_url = "https://api.x.ai/v1"
         elif provider_type == "groq":
             self._base_url = "https://api.groq.com/openai/v1"
+        elif provider_type == "openai":
+            self._base_url = "https://api.openai.com/v1"
         elif provider_type == "huggingface":
             self._base_url = "https://api-inference.huggingface.co/v1"
         else:

@@ -1,11 +1,12 @@
 """Social accounts & direct publication ORM models."""
 from __future__ import annotations
 
+from datetime import datetime
 import enum
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, String, Text, Uuid
+from sqlalchemy import DateTime, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPKMixin
@@ -31,6 +32,7 @@ class AccountStatus(str, enum.Enum):
 
 class PublicationStatus(str, enum.Enum):
     PENDING = "pending"
+    SCHEDULED = "scheduled"
     PUBLISHED = "published"
     FAILED = "failed"
 
@@ -70,6 +72,9 @@ class SocialPublication(Base, UUIDPKMixin, TimestampMixin):
     post_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default=PublicationStatus.PUBLISHED.value, index=True
+    )
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
     )
 
     project: Mapped[Project] = relationship("Project", backref="social_publications")

@@ -63,3 +63,95 @@ async def list_project_publications(
     service: Annotated[SocialService, Depends(get_social_service)],
 ) -> list[SocialPublicationResponse]:
     return await service.list_project_publications(current_user.id, project_id)
+
+
+@router.get("/queue", response_model=list[SocialPublicationResponse])
+async def list_scheduled_queue(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[SocialService, Depends(get_social_service)],
+) -> list[SocialPublicationResponse]:
+    return await service.list_user_queue(current_user.id)
+
+
+@router.get("/oauth/linkedin/authorize")
+async def linkedin_oauth_authorize(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Generate official LinkedIn OAuth 2.0 authorization URL."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    client_id = settings.linkedin_client_id or "demo_linkedin_client_id"
+    redirect_uri = f"{settings.client_url}/social-callback?platform=linkedin"
+    scope = "w_member_social profile openid email"
+    url = (
+        f"https://www.linkedin.com/oauth/v2/authorization?"
+        f"response_type=code&client_id={client_id}&redirect_uri={redirect_uri}&scope={scope}&state={current_user.id}"
+    )
+    return {"url": url, "platform": "linkedin", "client_id": client_id, "redirect_uri": redirect_uri}
+
+
+@router.get("/oauth/twitter/authorize")
+async def twitter_oauth_authorize(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Generate official Twitter / X OAuth 2.0 authorization URL."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    client_id = settings.twitter_client_id or "demo_twitter_client_id"
+    redirect_uri = f"{settings.client_url}/social-callback?platform=twitter"
+    url = (
+        f"https://twitter.com/i/oauth2/authorize?"
+        f"response_type=code&client_id={client_id}&redirect_uri={redirect_uri}&scope=tweet.read%20tweet.write%20users.read%20offline.access&state={current_user.id}&code_challenge=challenge&code_challenge_method=plain"
+    )
+    return {"url": url, "platform": "twitter", "client_id": client_id, "redirect_uri": redirect_uri}
+
+
+@router.get("/oauth/facebook/authorize")
+async def facebook_oauth_authorize(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Generate official Facebook Pages OAuth 2.0 authorization URL."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    app_id = settings.facebook_app_id or "demo_facebook_app_id"
+    redirect_uri = f"{settings.client_url}/social-callback?platform=facebook"
+    scope = "pages_manage_posts,pages_read_engagement,public_profile"
+    url = (
+        f"https://www.facebook.com/v19.0/dialog/oauth?"
+        f"client_id={app_id}&redirect_uri={redirect_uri}&scope={scope}&state={current_user.id}"
+    )
+    return {"url": url, "platform": "facebook", "client_id": app_id, "redirect_uri": redirect_uri}
+
+
+@router.get("/oauth/instagram/authorize")
+async def instagram_oauth_authorize(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Generate official Instagram Business OAuth 2.0 authorization URL."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    app_id = settings.instagram_app_id or "demo_instagram_app_id"
+    redirect_uri = f"{settings.client_url}/social-callback?platform=instagram"
+    scope = "user_profile,user_media,instagram_content_publish"
+    url = (
+        f"https://api.instagram.com/oauth/authorize?"
+        f"client_id={app_id}&redirect_uri={redirect_uri}&scope={scope}&response_type=code&state={current_user.id}"
+    )
+    return {"url": url, "platform": "instagram", "client_id": app_id, "redirect_uri": redirect_uri}
+
+
+@router.get("/oauth/youtube/authorize")
+async def youtube_oauth_authorize(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Generate official Google / YouTube Data API v3 OAuth authorization URL."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    client_id = settings.google_client_id or "demo_google_client_id"
+    redirect_uri = f"{settings.client_url}/social-callback?platform=youtube"
+    scope = "https://www.googleapis.com/auth/youtube.upload%20https://www.googleapis.com/auth/youtube.readonly"
+    url = (
+        f"https://accounts.google.com/o/oauth2/v2/auth?"
+        f"response_type=code&client_id={client_id}&redirect_uri={redirect_uri}&scope={scope}&access_type=offline&prompt=consent&state={current_user.id}"
+    )
+    return {"url": url, "platform": "youtube", "client_id": client_id, "redirect_uri": redirect_uri}

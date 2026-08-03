@@ -67,5 +67,36 @@ export interface SocialPublication {
   post_text: string;
   post_url?: string | null;
   status: string;
+  scheduled_at?: string | null;
   published_at: string;
 }
+
+export interface Voice {
+  id: string;
+  name: string;
+  language: string;
+  gender: string | null;
+  description: string | null;
+  engine: string;
+  engine_voice_id: string;
+  profile_type: string;
+  sample_path: string | null;
+  status: string;
+  preview_url: string | null;
+}
+
+export interface Template {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  emoji: string;
+  uses: number;
+  estimated_time: string;
+  suggested_content_type: string;
+  suggested_style: string;
+  default_prompt: string;
+  default_aspect_ratio: string;
+  default_voice_tone: string;
+}
+

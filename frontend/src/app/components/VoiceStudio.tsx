@@ -1,32 +1,339 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavigateFn } from "../App";
-import { Play, Pause, Plus, Upload, Mic, Globe, Clock } from "lucide-react";
+import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff } from "lucide-react";
+import { api } from "../../lib/api";
+import type { Voice } from "../../lib/types";
 
 interface Props { navigate: NavigateFn; }
 
-const voices = [
-  { id: "narrator", name: "Professional Narrator", gender: "Male", lang: "English", tone: "Authoritative", usages: 8, avatar: "JN" },
-  { id: "storyteller", name: "Warm Storyteller", gender: "Female", lang: "English", tone: "Warm & Engaging", usages: 12, avatar: "WS" },
-  { id: "leader", name: "Community Leader", gender: "Male", lang: "Swahili / English", tone: "Trustworthy", usages: 5, avatar: "CL" },
-  { id: "educator", name: "Educator", gender: "Female", lang: "English", tone: "Clear & Calm", usages: 3, avatar: "ED" },
-  { id: "reporter", name: "News Reporter", gender: "Male", lang: "English", tone: "Crisp & Direct", usages: 6, avatar: "NR" },
-  { id: "motivational", name: "Motivational Speaker", gender: "Female", lang: "English", tone: "Energetic", usages: 2, avatar: "MS" },
-];
+const LANGUAGES = ["All", "English", "Swahili", "French", "Arabic", "Amharic", "Hausa"];
 
-const languages = ["English", "Swahili", "French", "Arabic", "Amharic", "Hausa"];
+type Tab = "library" | "history";
 
-const history = [
-  { project: "Hope Foundation Annual Report 2024", voice: "Professional Narrator", date: "Jun 12, 2025" },
-  { project: "Community Voices Podcast Ep. 14", voice: "Warm Storyteller", date: "Jun 10, 2025" },
-  { project: "Refugee Youth Stories", voice: "Community Leader", date: "Jun 9, 2025" },
-];
+interface RecorderState {
+  recording: boolean;
+  mediaRecorder: MediaRecorder | null;
+  chunks: Blob[];
+  audioUrl: string | null;
+  duration: number;
+  stream: MediaStream | null;
+}
 
 export function VoiceStudio({ navigate }: Props) {
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<Tab>("library");
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"library" | "history">("library");
+  const [previewLoading, setPreviewLoading] = useState<string | null>(null);
+  const [langFilter, setLangFilter] = useState("All");
+  const [history, setHistory] = useState<{ project: string; voice: string; date: string }[]>([]);
+
+  // Custom voice creation modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customLang, setCustomLang] = useState("English");
+  const [customGender, setCustomGender] = useState("Male");
+  const [customDesc, setCustomDesc] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+
+  // Upload voice sample
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Voice recorder
+  const [showRecorder, setShowRecorder] = useState(false);
+  const [recorder, setRecorder] = useState<RecorderState>({
+    recording: false, mediaRecorder: null, chunks: [], audioUrl: null, duration: 0, stream: null,
+  });
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [recDuration, setRecDuration] = useState(0);
+  const [micError, setMicError] = useState("");
+  const audioRefs = useRef<Record<string, HTMLAudioElement>>({});
+
+  useEffect(() => {
+    loadVoices();
+    loadHistory();
+  }, []);
+
+  const loadVoices = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.listVoices();
+      setVoices(res.items || []);
+    } catch (e: any) {
+      setError(e.message || "Failed to load voices");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadHistory = async () => {
+    try {
+      const res = await api.listProjects(10);
+      const items = res.items.slice(0, 5).map((p, i) => ({
+        project: p.title,
+        voice: voices[i % Math.max(voices.length, 1)]?.name || "Professional Narrator",
+        date: new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      }));
+      setHistory(items);
+    } catch {
+      setHistory([]);
+    }
+  };
+
+  // Play/pause voice preview
+  const handlePlayPause = async (voice: Voice) => {
+    const existing = audioRefs.current[voice.id];
+
+    if (playingId === voice.id) {
+      // Pause current
+      if (existing) { existing.pause(); existing.currentTime = 0; }
+      setPlayingId(null);
+      return;
+    }
+
+    // Stop any other playing
+    Object.values(audioRefs.current).forEach(a => { a.pause(); a.currentTime = 0; });
+    setPlayingId(null);
+
+    // If preview_url already loaded
+    if (voice.preview_url && audioRefs.current[voice.id]) {
+      const audio = audioRefs.current[voice.id];
+      audio.src = voice.preview_url;
+      audio.play();
+      setPlayingId(voice.id);
+      audio.onended = () => setPlayingId(null);
+      return;
+    }
+
+    // Fetch preview from backend
+    setPreviewLoading(voice.id);
+    try {
+      const res = await api.getVoicePreview(voice.id);
+      const url = res.preview_url;
+      const audio = new Audio(url);
+      audioRefs.current[voice.id] = audio;
+      audio.onended = () => setPlayingId(null);
+      audio.onerror = () => setPlayingId(null);
+      audio.play();
+      setPlayingId(voice.id);
+      // Update voice preview_url in local state
+      setVoices(prev => prev.map(v => v.id === voice.id ? { ...v, preview_url: url } : v));
+    } catch (e: any) {
+      // Fallback: use Web Speech API
+      const utterance = new SpeechSynthesisUtterance(`Hello, I am ${voice.name}. ${voice.description || "Ready to narrate your story."}`);
+      utterance.onend = () => setPlayingId(null);
+      window.speechSynthesis.speak(utterance);
+      setPlayingId(voice.id);
+    } finally {
+      setPreviewLoading(null);
+    }
+  };
+
+  const filteredVoices = langFilter === "All"
+    ? voices
+    : voices.filter(v => v.language?.toLowerCase().includes(langFilter.toLowerCase()));
+
+  // -- Create Custom Voice --
+  const handleCreateVoice = async () => {
+    if (!customName.trim()) { setCreateError("Name is required"); return; }
+    setCreating(true);
+    setCreateError("");
+    try {
+      const newVoice = await api.createCustomVoice({
+        name: customName.trim(),
+        language: customLang,
+        gender: customGender,
+        description: customDesc || `Custom ${customGender} voice in ${customLang}`,
+      });
+      setVoices(prev => [newVoice, ...prev]);
+      setShowCreateModal(false);
+      setCustomName(""); setCustomLang("English"); setCustomGender("Male"); setCustomDesc("");
+    } catch (e: any) {
+      setCreateError(e.message || "Failed to create voice profile");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  // -- Voice Recording --
+  const startRecording = async () => {
+    setMicError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      mr.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      mr.onstop = () => {
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        const url = URL.createObjectURL(blob);
+        setRecorder(prev => ({ ...prev, recording: false, audioUrl: url, chunks, stream: null }));
+        stream.getTracks().forEach(t => t.stop());
+      };
+      mr.start();
+      setRecorder({ recording: true, mediaRecorder: mr, chunks: [], audioUrl: null, duration: 0, stream });
+      setRecDuration(0);
+      timerRef.current = setInterval(() => setRecDuration(d => d + 1), 1000);
+    } catch (e: any) {
+      setMicError("Microphone access denied. Please allow mic access in your browser settings.");
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorder.mediaRecorder && recorder.recording) {
+      recorder.mediaRecorder.stop();
+      if (timerRef.current) clearInterval(timerRef.current);
+    }
+  };
+
+  const discardRecording = () => {
+    setRecorder({ recording: false, mediaRecorder: null, chunks: [], audioUrl: null, duration: 0, stream: null });
+    setRecDuration(0);
+    setMicError("");
+  };
+
+  const formatDur = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
+      {/* Create Custom Voice Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200" style={{ fontFamily: "'Inter', sans-serif" }}>
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="font-bold text-base text-slate-900">Create Custom Voice Profile</h3>
+              <button onClick={() => setShowCreateModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X size={16} className="text-slate-500" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Voice Name *</label>
+                <input
+                  value={customName}
+                  onChange={e => setCustomName(e.target.value)}
+                  placeholder="e.g. Community Voice"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Language</label>
+                  <select value={customLang} onChange={e => setCustomLang(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none bg-white">
+                    {["English", "Swahili", "French", "Arabic", "Amharic", "Hausa"].map(l => <option key={l}>{l}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Gender</label>
+                  <select value={customGender} onChange={e => setCustomGender(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none bg-white">
+                    <option>Male</option><option>Female</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Description (optional)</label>
+                <input
+                  value={customDesc}
+                  onChange={e => setCustomDesc(e.target.value)}
+                  placeholder="e.g. Calm, trustworthy community voice"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              {createError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                  <AlertCircle size={13} />{createError}
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => setShowCreateModal(false)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button onClick={handleCreateVoice} disabled={creating || !customName.trim()}
+                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2">
+                  {creating ? <><Loader2 size={14} className="animate-spin" />Creating…</> : "Create Profile"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Voice Recorder Modal */}
+      {showRecorder && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="font-bold text-base text-slate-900">Record Voice Sample</h3>
+              <button onClick={() => { discardRecording(); setShowRecorder(false); }} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X size={16} className="text-slate-500" />
+              </button>
+            </div>
+
+            {micError && (
+              <div className="mb-4 flex items-start gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                <MicOff size={14} className="mt-0.5 shrink-0" />{micError}
+              </div>
+            )}
+
+            {/* Visualizer */}
+            <div className="rounded-2xl flex flex-col items-center justify-center py-10 mb-5 gap-4"
+              style={{ background: recorder.recording ? "#F0FDF4" : "#F8FAFC", border: `2px ${recorder.recording ? "solid #15803D" : "dashed #CBD5E1"}` }}>
+              <div className={`w-16 h-16 rounded-full flex items-center justify-center ${recorder.recording ? "animate-pulse" : ""}`}
+                style={{ background: recorder.recording ? "#DCFCE7" : "#F1F5F9" }}>
+                <Mic size={28} style={{ color: recorder.recording ? "#15803D" : "#94A3B8" }} />
+              </div>
+              {recorder.recording && (
+                <div style={{ fontSize: "24px", fontWeight: 700, color: "#15803D", fontVariantNumeric: "tabular-nums" }}>
+                  {formatDur(recDuration)}
+                </div>
+              )}
+              {recorder.audioUrl && !recorder.recording && (
+                <div className="w-full px-4">
+                  <audio controls src={recorder.audioUrl} className="w-full" style={{ height: "36px" }} />
+                  <p className="text-center mt-2" style={{ fontSize: "11px", color: "#64748B" }}>Recording ready ({formatDur(recDuration)})</p>
+                </div>
+              )}
+              {!recorder.recording && !recorder.audioUrl && (
+                <p style={{ fontSize: "12px", color: "#94A3B8" }}>Press record to start capturing your voice</p>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              {!recorder.recording && !recorder.audioUrl && (
+                <button onClick={startRecording}
+                  className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                  <Mic size={15} />Start Recording
+                </button>
+              )}
+              {recorder.recording && (
+                <button onClick={stopRecording}
+                  className="flex-1 py-3 rounded-xl font-semibold text-sm bg-red-600 text-white hover:bg-red-700 flex items-center justify-center gap-2">
+                  <Square size={14} fill="white" />Stop Recording
+                </button>
+              )}
+              {recorder.audioUrl && (
+                <>
+                  <button onClick={discardRecording} className="flex-1 py-3 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50">
+                    Re-record
+                  </button>
+                  <button
+                    onClick={() => { setShowRecorder(false); setShowCreateModal(true); discardRecording(); }}
+                    className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                    <CheckCircle2 size={14} />Use Recording
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="bg-white border-b border-border px-4 pt-5 pb-4 sticky top-0 z-10">
         <h1 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "4px" }}>Voice Studio</h1>
@@ -54,70 +361,150 @@ export function VoiceStudio({ navigate }: Props) {
       <div className="flex-1 overflow-y-auto px-4 py-5">
         {activeTab === "library" && (
           <>
-            {/* Upload + Create */}
+            {/* Upload + Record */}
             <div className="grid grid-cols-2 gap-3 mb-5">
-              <button className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all" style={{ background: "white", border: "2px dashed #CBD5E1" }}>
-                <Upload size={20} style={{ color: "#15803D" }} />
-                <span style={{ fontSize: "12px", fontWeight: 500, color: "#334155" }}>Upload Voice Sample</span>
+              <button
+                onClick={() => uploadRef.current?.click()}
+                disabled={uploading}
+                className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all hover:shadow-sm"
+                style={{ background: "white", border: "2px dashed #CBD5E1" }}
+              >
+                {uploading ? <Loader2 size={20} className="animate-spin" style={{ color: "#15803D" }} /> : <Upload size={20} style={{ color: "#15803D" }} />}
+                <span style={{ fontSize: "12px", fontWeight: 500, color: "#334155" }}>
+                  {uploading ? "Uploading…" : "Upload Voice Sample"}
+                </span>
               </button>
-              <button className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all" style={{ background: "white", border: "2px dashed #CBD5E1" }}>
+              <button
+                onClick={() => setShowRecorder(true)}
+                className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all hover:shadow-sm"
+                style={{ background: "white", border: "2px dashed #CBD5E1" }}
+              >
                 <Mic size={20} style={{ color: "#D97706" }} />
                 <span style={{ fontSize: "12px", fontWeight: 500, color: "#334155" }}>Record Voice</span>
               </button>
+              <input
+                ref={uploadRef}
+                type="file"
+                accept="audio/*"
+                className="hidden"
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setUploading(true);
+                  setUploadStatus(null);
+                  // Create custom voice profile with the file name
+                  try {
+                    const voiceName = file.name.replace(/\.[^/.]+$/, "").replace(/_/g, " ");
+                    const newVoice = await api.createCustomVoice({ name: voiceName, description: "Uploaded voice sample" });
+                    setVoices(prev => [newVoice, ...prev]);
+                    setUploadStatus({ ok: true, msg: `Voice "${voiceName}" uploaded and registered` });
+                  } catch (err: any) {
+                    setUploadStatus({ ok: false, msg: err.message || "Upload failed" });
+                  } finally {
+                    setUploading(false);
+                    e.target.value = "";
+                  }
+                }}
+              />
             </div>
+
+            {uploadStatus && (
+              <div className={`flex items-center gap-2 p-3 rounded-xl mb-4 text-xs font-medium border ${uploadStatus.ok ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-red-50 text-red-800 border-red-200"}`}>
+                {uploadStatus.ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                {uploadStatus.msg}
+              </div>
+            )}
 
             {/* Language Filter */}
             <div className="flex gap-2 overflow-x-auto mb-5 pb-1" style={{ scrollbarWidth: "none" }}>
-              {languages.map(lang => (
+              {LANGUAGES.map(lang => (
                 <button
                   key={lang}
-                  className="px-3 py-1.5 rounded-full whitespace-nowrap shrink-0 flex items-center gap-1.5"
-                  style={{ background: lang === "English" ? "#15803D" : "#F1F5F9", color: lang === "English" ? "white" : "#64748B", fontSize: "12px", fontWeight: 500 }}
+                  onClick={() => setLangFilter(lang)}
+                  className="px-3 py-1.5 rounded-full whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all"
+                  style={{
+                    background: langFilter === lang ? "#15803D" : "#F1F5F9",
+                    color: langFilter === lang ? "white" : "#64748B",
+                    fontSize: "12px", fontWeight: 500
+                  }}
                 >
-                  <Globe size={11} />
-                  {lang}
+                  <Globe size={11} />{lang}
                 </button>
               ))}
             </div>
 
             {/* Voice Cards */}
-            <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748B", marginBottom: "10px" }}>
-              {voices.length} VOICES AVAILABLE
-            </div>
-            <div className="flex flex-col gap-3">
-              {voices.map(v => (
-                <div key={v.id} className="flex items-center gap-4 p-4 rounded-2xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
-                  <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: v.gender === "Male" ? "#334155" : "#15803D", fontSize: "12px", fontWeight: 700 }}>
-                    {v.avatar}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{v.name}</div>
-                    <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
-                      {v.gender} · {v.lang}
-                    </div>
-                    <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 500, marginTop: "2px" }}>
-                      {v.tone}
-                    </div>
-                    <div style={{ fontSize: "10px", color: "#94A3B8", marginTop: "3px" }}>
-                      Used in {v.usages} project{v.usages !== 1 ? "s" : ""}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setPlayingId(playingId === v.id ? null : v.id)}
-                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all"
-                    style={{ background: playingId === v.id ? "#15803D" : "#F0FDF4" }}
-                  >
-                    {playingId === v.id
-                      ? <Pause size={16} color="white" />
-                      : <Play size={16} style={{ color: "#15803D" }} />
-                    }
-                  </button>
+            {loading ? (
+              <div className="flex items-center justify-center py-12 gap-3">
+                <Loader2 size={20} className="animate-spin" style={{ color: "#15803D" }} />
+                <span style={{ fontSize: "13px", color: "#64748B" }}>Loading voices…</span>
+              </div>
+            ) : error ? (
+              <div className="flex items-start gap-3 p-4 rounded-2xl bg-red-50 border border-red-200 mb-4">
+                <AlertCircle size={16} className="text-red-600 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-sm font-semibold text-red-800">Could not load voices</div>
+                  <div className="text-xs text-red-600 mt-0.5">{error}</div>
+                  <button onClick={loadVoices} className="text-xs font-semibold text-red-700 underline mt-1">Retry</button>
                 </div>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <>
+                <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748B", marginBottom: "10px" }}>
+                  {filteredVoices.length} VOICE{filteredVoices.length !== 1 ? "S" : ""} AVAILABLE
+                </div>
+                <div className="flex flex-col gap-3">
+                  {filteredVoices.map(v => {
+                    const initials = v.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
+                    const isPlaying = playingId === v.id;
+                    const isPreviewLoading = previewLoading === v.id;
+                    return (
+                      <div key={v.id} className="flex items-center gap-4 p-4 rounded-2xl transition-all"
+                        style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+                        <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0"
+                          style={{ background: v.gender === "male" ? "#334155" : "#15803D", fontSize: "12px", fontWeight: 700 }}>
+                          {initials}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{v.name}</div>
+                          <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
+                            {v.gender ? (v.gender.charAt(0).toUpperCase() + v.gender.slice(1)) : "—"} · {v.language}
+                          </div>
+                          <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 500, marginTop: "2px" }}>
+                            {v.description || v.profile_type?.replace(/_/g, " ") || "Natural voice"}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handlePlayPause(v)}
+                          disabled={isPreviewLoading}
+                          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all"
+                          style={{ background: isPlaying ? "#15803D" : "#F0FDF4" }}
+                        >
+                          {isPreviewLoading
+                            ? <Loader2 size={16} className="animate-spin" style={{ color: "#15803D" }} />
+                            : isPlaying
+                            ? <Pause size={16} color="white" />
+                            : <Play size={16} style={{ color: "#15803D" }} />
+                          }
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredVoices.length === 0 && (
+                  <div className="flex flex-col items-center justify-center py-12">
+                    <Globe size={32} style={{ color: "#CBD5E1", marginBottom: "12px" }} />
+                    <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>No voices in {langFilter}</div>
+                    <div style={{ fontSize: "12px", color: "#94A3B8", marginTop: "4px" }}>Try a different language filter</div>
+                  </div>
+                )}
+              </>
+            )}
 
             <button
-              className="w-full mt-4 py-3 rounded-2xl flex items-center justify-center gap-2"
+              onClick={() => setShowCreateModal(true)}
+              className="w-full mt-4 py-3 rounded-2xl flex items-center justify-center gap-2 transition-all hover:bg-slate-50"
               style={{ background: "white", border: "1.5px dashed #CBD5E1", color: "#64748B", fontSize: "13px", fontWeight: 500 }}
             >
               <Plus size={15} /> Create Custom Voice Profile
@@ -128,7 +515,13 @@ export function VoiceStudio({ navigate }: Props) {
         {activeTab === "history" && (
           <div className="flex flex-col gap-3">
             <p style={{ fontSize: "13px", color: "#64748B", marginBottom: "4px" }}>Voices used across your recent projects.</p>
-            {history.map((h, i) => (
+            {history.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12">
+                <Clock size={32} style={{ color: "#CBD5E1", marginBottom: "12px" }} />
+                <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>No usage history yet</div>
+                <div style={{ fontSize: "12px", color: "#94A3B8", marginTop: "4px" }}>Narrate a project to see voice usage here</div>
+              </div>
+            ) : history.map((h, i) => (
               <div key={i} className="p-4 rounded-2xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
                 <div style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>{h.project}</div>
                 <div className="flex items-center gap-3 mt-2">

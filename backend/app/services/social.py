@@ -64,22 +64,28 @@ class SocialService:
         if project is None:
             raise NotFoundError("project not found")
 
+        is_scheduled = payload.scheduled_at is not None and payload.scheduled_at > datetime.now(timezone.utc)
         publications: list[SocialPublicationResponse] = []
+
         for account_id in payload.account_ids:
             account = await self._social.get_by_id(account_id, user_id)
             if account is None:
                 continue
 
-            # Direct publishing simulator URL generator
-            post_id = uuid.uuid4().hex[:10]
-            if account.platform == "linkedin":
-                post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
-            elif account.platform == "twitter":
-                post_url = f"https://x.com/{account.handle.replace('@', '')}/status/{random.randint(170000000000, 180000000000)}"
-            elif account.platform == "facebook":
-                post_url = f"https://facebook.com/{account.handle.replace('@', '')}/posts/{post_id}"
+            if is_scheduled:
+                post_url = None
+                pub_status = "scheduled"
             else:
-                post_url = f"https://{account.platform}.com/post/{post_id}"
+                post_id = uuid.uuid4().hex[:10]
+                if account.platform == "linkedin":
+                    post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
+                elif account.platform == "twitter":
+                    post_url = f"https://x.com/{account.handle.replace('@', '')}/status/{random.randint(170000000000, 180000000000)}"
+                elif account.platform == "facebook":
+                    post_url = f"https://facebook.com/{account.handle.replace('@', '')}/posts/{post_id}"
+                else:
+                    post_url = f"https://{account.platform}.com/post/{post_id}"
+                pub_status = "published"
 
             pub = await self._social.create_publication(
                 project_id=payload.project_id,
@@ -88,6 +94,8 @@ class SocialService:
                 platform=account.platform,
                 post_text=payload.post_text,
                 post_url=post_url,
+                status=pub_status,
+                scheduled_at=payload.scheduled_at if is_scheduled else None,
             )
             publications.append(
                 SocialPublicationResponse(
@@ -99,6 +107,7 @@ class SocialService:
                     post_text=pub.post_text,
                     post_url=pub.post_url,
                     status=pub.status,
+                    scheduled_at=pub.scheduled_at,
                     published_at=pub.created_at if pub.created_at else datetime.now(timezone.utc),
                 )
             )
@@ -107,6 +116,24 @@ class SocialService:
             publications=publications,
             total_published=len(publications),
         )
+
+    async def list_user_queue(self, user_id: uuid.UUID) -> list[SocialPublicationResponse]:
+        items = await self._social.list_user_queue(user_id)
+        return [
+            SocialPublicationResponse(
+                id=item.id,
+                project_id=item.project_id,
+                content_id=item.content_id,
+                social_account_id=item.social_account_id,
+                platform=item.platform,
+                post_text=item.post_text,
+                post_url=item.post_url,
+                status=item.status,
+                scheduled_at=item.scheduled_at,
+                published_at=item.created_at,
+            )
+            for item in items
+        ]
 
     async def list_project_publications(
         self, user_id: uuid.UUID, project_id: uuid.UUID

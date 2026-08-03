@@ -52,8 +52,11 @@ export function GenerationScreen({ navigate, params }: Props) {
 
     const poll = async () => {
       try {
-        const assets = await api.listProjectAssets(projectId);
-        if (!cancelled && assets.total > 0) {
+        const [assets, content] = await Promise.all([
+          api.listProjectAssets(projectId).catch(() => ({ total: 0 })),
+          api.listGeneratedContent(projectId).catch(() => ({ total: 0 })),
+        ]);
+        if (!cancelled && ((assets.total && assets.total > 0) || (content.total && content.total > 0))) {
           setAssetsReady(true);
         }
       } catch {

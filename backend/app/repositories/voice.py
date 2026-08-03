@@ -129,6 +129,32 @@ class VoiceRepository:
         self._session.refresh(voice)
         return voice
 
+    async def create_custom_voice(
+        self,
+        name: str,
+        language: str = "English",
+        gender: str = "Male",
+        description: str = "Custom voice profile",
+        engine: str = "piper",
+        sample_path: str | None = None,
+    ) -> Voice:
+        await self._ensure_seed_async()
+        voice = Voice(
+            name=name,
+            language=language,
+            gender=gender.lower(),
+            description=description,
+            engine=engine,
+            engine_voice_id=f"custom_{uuid.uuid4().hex[:8]}",
+            profile_type="custom_voice",
+            sample_path=sample_path,
+            status=VoiceStatus.ACTIVE.value,
+        )
+        self._session.add(voice)
+        await self._session.flush()
+        await self._session.refresh(voice)
+        return voice
+
     async def _ensure_seed_async(self) -> None:
         count = await self._session.scalar(select(func.count()).select_from(Voice))
         if count:

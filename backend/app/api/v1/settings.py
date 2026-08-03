@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from app.ai.providers import get_llm_provider
-from app.core.config import get_settings
+from app.core.config import get_settings, persist_ai_settings_overrides
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -22,7 +22,7 @@ class AISettingsResponse(BaseModel):
 
 
 class UpdateAISettingsRequest(BaseModel):
-    llm_provider_type: Literal["groq", "openai_compatible", "huggingface", "ollama"] | None = None
+    llm_provider_type: str | None = None
     llm_api_key: str | None = None
     llm_base_url: str | None = None
     llm_model: str | None = None
@@ -39,7 +39,12 @@ class TestConnectionResponse(BaseModel):
 @router.get("", response_model=AISettingsResponse)
 def get_ai_settings() -> AISettingsResponse:
     settings = get_settings()
-    has_key = bool(settings.groq_api_key or settings.llm_api_key)
+    has_key = bool(
+        settings.llm_api_key
+        or settings.groq_api_key
+        or settings.grok_api_key
+        or settings.openai_api_key
+    )
     
     return AISettingsResponse(
         llm_provider_type=settings.llm_provider_type,
@@ -48,15 +53,19 @@ def get_ai_settings() -> AISettingsResponse:
         has_api_key=has_key,
         whisper_provider=settings.whisper_provider,
         available_providers=[
+            {"id": "grok", "name": "xAI (Grok 2 / Grok Vision)", "badge": "xAI Intelligence"},
             {"id": "groq", "name": "Groq Cloud API (Fast & Free Tier)", "badge": "Recommended"},
+            {"id": "openai", "name": "OpenAI (GPT-4o / GPT-4o-mini)", "badge": "OpenAI"},
             {"id": "huggingface", "name": "Hugging Face Inference API", "badge": "Open Source"},
             {"id": "openai_compatible", "name": "Custom OpenAI-Compatible API", "badge": "Generic"},
             {"id": "ollama", "name": "Ollama (Local GPU Host)", "badge": "Self-Hosted"},
         ],
         preset_models={
+            "grok": ["grok-2-latest", "grok-2-vision-1212", "grok-beta"],
             "groq": ["llama-3.3-70b-versatile", "qwen-2.5-72b", "mixtral-8x7b-32768", "deepseek-r1-distill-llama-70b"],
+            "openai": ["gpt-4o", "gpt-4o-mini", "o3-mini"],
             "huggingface": ["Qwen/Qwen2.5-72B-Instruct", "meta-llama/Llama-3.3-70B-Instruct", "mistralai/Mistral-7B-Instruct-v0.3"],
-            "openai_compatible": ["llama-3.3-70b-versatile", "qwen-2.5-72b", "deepseek-v3"],
+            "openai_compatible": ["grok-2-latest", "llama-3.3-70b-versatile", "qwen-2.5-72b", "deepseek-v3"],
             "ollama": ["qwen3", "qwen2.5", "llama3", "mistral"],
         },
     )
@@ -64,21 +73,13 @@ def get_ai_settings() -> AISettingsResponse:
 
 @router.patch("", response_model=AISettingsResponse)
 def update_ai_settings(req: UpdateAISettingsRequest) -> AISettingsResponse:
-    settings = get_settings()
-
-    if req.llm_provider_type is not None:
-        settings.llm_provider_type = req.llm_provider_type
-    if req.llm_api_key is not None:
-        settings.llm_api_key = req.llm_api_key
-        if settings.llm_provider_type == "groq":
-            settings.groq_api_key = req.llm_api_key
-    if req.llm_base_url is not None:
-        settings.llm_base_url = req.llm_base_url
-    if req.llm_model is not None:
-        settings.llm_model = req.llm_model
-    if req.whisper_provider is not None:
-        settings.whisper_provider = req.whisper_provider
-
+    persist_ai_settings_overrides(
+        provider_type=req.llm_provider_type,
+        api_key=req.llm_api_key,
+        base_url=req.llm_base_url,
+        model=req.llm_model,
+        whisper_provider=req.whisper_provider,
+    )
     return get_ai_settings()
 
 

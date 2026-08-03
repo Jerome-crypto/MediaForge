@@ -71,12 +71,27 @@ class Settings(BaseSettings):
     smtp_from: str = "MediaForge <no-reply@mediaforge.local>"
     smtp_tls: bool = False
 
-    # ---- Cloud Open-Source LLM Provider ----
-    llm_provider_type: Literal["groq", "openai_compatible", "huggingface", "ollama"] = "groq"
+    # ---- Cloud Open-Source / AI LLM Provider ----
+    llm_provider_type: str = "groq"
     llm_api_key: str = ""
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_model: str = "llama-3.3-70b-versatile"
     groq_api_key: str = ""
+    grok_api_key: str = ""
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+
+    # ---- Social Media Developer OAuth ----
+    linkedin_client_id: str = ""
+    linkedin_client_secret: str = ""
+    twitter_client_id: str = ""
+    twitter_client_secret: str = ""
+    facebook_app_id: str = ""
+    facebook_app_secret: str = ""
+    instagram_app_id: str = ""
+    instagram_app_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
 
     # ---- Ollama ----
     ollama_base_url: str = "http://localhost:11434"
@@ -121,4 +136,89 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    _load_ai_settings_overrides(settings)
+    return settings
+
+
+def _load_ai_settings_overrides(settings: Settings) -> None:
+    import json
+    from pathlib import Path
+    settings_file = Path(__file__).resolve().parent.parent.parent / "ai_settings.json"
+    if settings_file.exists():
+        try:
+            data = json.loads(settings_file.read_text(encoding="utf-8"))
+            if data.get("llm_provider_type"):
+                settings.llm_provider_type = data["llm_provider_type"]
+            if data.get("llm_base_url"):
+                settings.llm_base_url = data["llm_base_url"]
+            if data.get("llm_model"):
+                settings.llm_model = data["llm_model"]
+            if data.get("whisper_provider"):
+                settings.whisper_provider = data["whisper_provider"]
+            if data.get("llm_api_key"):
+                settings.llm_api_key = data["llm_api_key"]
+                if settings.llm_provider_type in ("grok", "xai"):
+                    settings.grok_api_key = data["llm_api_key"]
+                elif settings.llm_provider_type == "groq":
+                    settings.groq_api_key = data["llm_api_key"]
+                elif settings.llm_provider_type == "openai":
+                    settings.openai_api_key = data["llm_api_key"]
+                elif settings.llm_provider_type == "anthropic":
+                    settings.anthropic_api_key = data["llm_api_key"]
+        except Exception:
+            pass
+
+
+def persist_ai_settings_overrides(
+    provider_type: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    model: str | None = None,
+    whisper_provider: str | None = None,
+) -> Settings:
+    import json
+    from pathlib import Path
+    settings = get_settings()
+    settings_file = Path(__file__).resolve().parent.parent.parent / "ai_settings.json"
+
+    data = {}
+    if settings_file.exists():
+        try:
+            data = json.loads(settings_file.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+
+    if provider_type is not None:
+        settings.llm_provider_type = provider_type
+        data["llm_provider_type"] = provider_type
+    if base_url is not None:
+        settings.llm_base_url = base_url
+        data["llm_base_url"] = base_url
+    if model is not None:
+        settings.llm_model = model
+        data["llm_model"] = model
+    if whisper_provider is not None:
+        settings.whisper_provider = whisper_provider
+        data["whisper_provider"] = whisper_provider
+
+    if api_key is not None and api_key.strip():
+        clean_key = api_key.strip()
+        settings.llm_api_key = clean_key
+        data["llm_api_key"] = clean_key
+        curr_provider = provider_type or settings.llm_provider_type
+        if curr_provider in ("grok", "xai"):
+            settings.grok_api_key = clean_key
+        elif curr_provider == "groq":
+            settings.groq_api_key = clean_key
+        elif curr_provider == "openai":
+            settings.openai_api_key = clean_key
+        elif curr_provider == "anthropic":
+            settings.anthropic_api_key = clean_key
+
+    try:
+        settings_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+    return settings

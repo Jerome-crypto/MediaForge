@@ -72,6 +72,25 @@ class NarrationService:
             raise NotFoundError("voice not found")
         return self._voice_response(voice)
 
+    async def create_custom_voice(
+        self,
+        name: str,
+        language: str = "English",
+        gender: str = "Male",
+        description: str = "Custom voice profile",
+        engine: str = "piper",
+        sample_path: str | None = None,
+    ) -> VoiceResponse:
+        v = await self._voices.create_custom_voice(
+            name=name,
+            language=language,
+            gender=gender,
+            description=description,
+            engine=engine,
+            sample_path=sample_path,
+        )
+        return self._voice_response(v)
+
     async def preview_voice(self, voice_id: uuid.UUID) -> VoicePreviewResponse:
         voice = await self._voices.get_by_id(voice_id)
         if voice is None:

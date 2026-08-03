@@ -2,10 +2,11 @@ import { useState, useRef } from "react";
 import { NavigateFn } from "../App";
 import {
   Mic, Film, Share2, Star, Video, FileText, BookOpen, Newspaper,
-  Upload, X, ChevronRight, ChevronLeft, Check, Play
+  Upload, X, ChevronRight, ChevronLeft, Check, Loader2, AlertCircle
 } from "lucide-react";
+import { api } from "../../lib/api";
 
-interface Props { navigate: NavigateFn; }
+interface Props { navigate: NavigateFn; params?: any; }
 
 const contentTypes = [
   { id: "podcast", label: "Podcast", icon: Mic, color: "#15803D" },
@@ -29,7 +30,7 @@ const styles = [
   { id: "corporate", label: "Corporate" },
 ];
 
-const voices = [
+const voiceTones = [
   { id: "narrator", name: "Professional Narrator", gender: "Male", lang: "English", tone: "Authoritative" },
   { id: "storyteller", name: "Warm Storyteller", gender: "Female", lang: "English", tone: "Warm & Engaging" },
   { id: "leader", name: "Community Leader", gender: "Male", lang: "Swahili/English", tone: "Trustworthy" },
@@ -50,18 +51,25 @@ const outputOptions = [
   { id: "thumbnail", label: "Thumbnail", emoji: "🖼️" },
 ];
 
-export function CreateProjectWizard({ navigate }: Props) {
+export function CreateProjectWizard({ navigate, params }: Props) {
+  const template = params?.template;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [step, setStep] = useState(1);
-  const [selectedType, setSelectedType] = useState("");
-  const [uploadedFiles, setUploadedFiles] = useState<string[]>([]);
-  const [projectName, setProjectName] = useState("");
-  const [description, setDescription] = useState("");
-  const [goal, setGoal] = useState("");
+  const [selectedType, setSelectedType] = useState(template?.suggested_content_type || "");
+  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const [projectName, setProjectName] = useState(template ? template.title : "");
+  const [description, setDescription] = useState(template ? template.description : "");
+  const [goal, setGoal] = useState(template?.default_prompt || "");
   const [audience, setAudience] = useState("");
-  const [selectedStyle, setSelectedStyle] = useState("");
+  const [selectedStyle, setSelectedStyle] = useState(template?.suggested_style || "");
   const [selectedVoice, setSelectedVoice] = useState("");
   const [selectedOutputs, setSelectedOutputs] = useState<string[]>(["podcast", "social"]);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Submit state
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const toggleOutput = (id: string) => {
     setSelectedOutputs(prev =>
@@ -91,7 +99,7 @@ export function CreateProjectWizard({ navigate }: Props) {
 
   const canContinue = () => {
     if (step === 1) return selectedType !== "";
-    if (step === 2) return uploadedFiles.length > 0;
+    if (step === 2) return true; // Uploading files is optional
     if (step === 3) return projectName !== "";
     if (step === 4) return selectedStyle !== "";
     if (step === 5) return selectedVoice !== "";
@@ -99,8 +107,61 @@ export function CreateProjectWizard({ navigate }: Props) {
     return true;
   };
 
+  const handleAddFiles = (files: FileList | File[]) => {
+    const arr = Array.from(files);
+    setUploadedFiles(prev => {
+      const existing = new Set(prev.map(f => f.name));
+      return [...prev, ...arr.filter(f => !existing.has(f.name))];
+    });
+  };
+
+  // REAL submission — creates project, uploads files, navigates to generation
+  const handleGenerate = async () => {
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      // 1. Create project record in backend
+      const project = await api.createProject(
+        projectName || "Untitled Project",
+        description || `${selectedType} project created with MediaForge`
+      );
+
+      // 2. Upload files to the project (in parallel)
+      if (uploadedFiles.length > 0) {
+        await Promise.allSettled(
+          uploadedFiles.map(file => api.uploadAsset(project.id, file))
+        );
+      }
+
+      // 3. Navigate to generation screen WITH real projectId
+      navigate("generating", {
+        projectId: project.id,
+        projectName: project.title,
+        outputs: selectedOutputs,
+        contentType: selectedType,
+        style: selectedStyle,
+        voice: selectedVoice,
+        goal,
+        audience,
+      });
+    } catch (err: any) {
+      setSubmitError(err.message || "Failed to create project. Check your connection.");
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
+      {/* Hidden real file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="video/*,audio/*,image/*,.pdf,.doc,.docx,.txt,.mp4,.mov,.mp3,.wav"
+        className="hidden"
+        onChange={e => { if (e.target.files) handleAddFiles(e.target.files); e.target.value = ""; }}
+      />
+
       {/* Progress Header */}
       <div className="bg-white border-b border-border px-4 py-4 sticky top-0 z-10">
         <div className="flex items-center gap-3 mb-3">
@@ -132,6 +193,17 @@ export function CreateProjectWizard({ navigate }: Props) {
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto px-4 py-6">
+        {/* Template banner */}
+        {template && (
+          <div className="flex items-center gap-3 p-3 rounded-2xl mb-5" style={{ background: "#F0FDF4", border: "1.5px solid #BBF7D0" }}>
+            <span style={{ fontSize: "24px" }}>{template.emoji}</span>
+            <div>
+              <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803D" }}>Using Template</div>
+              <div style={{ fontSize: "13px", fontWeight: 600, color: "#064E3B" }}>{template.title}</div>
+            </div>
+          </div>
+        )}
+
         {/* Step 1: Content Type */}
         {step === 1 && (
           <div>
@@ -163,11 +235,11 @@ export function CreateProjectWizard({ navigate }: Props) {
           </div>
         )}
 
-        {/* Step 2: Upload */}
+        {/* Step 2: Upload — REAL file picker */}
         {step === 2 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Upload your content</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Add videos, photos, audio recordings, documents, or reports.</p>
+            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Upload your content <span style={{ fontSize: "14px", fontWeight: 400, color: "#64748B" }}>(Optional)</span></h2>
+            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Add videos, photos, audio recordings, documents, or reports, or skip to enter project details.</p>
 
             <div
               className="rounded-2xl p-8 flex flex-col items-center justify-center text-center mb-4 transition-all cursor-pointer"
@@ -181,14 +253,9 @@ export function CreateProjectWizard({ navigate }: Props) {
               onDrop={e => {
                 e.preventDefault();
                 setIsDragging(false);
-                const files = Array.from(e.dataTransfer.files).map(f => f.name);
-                setUploadedFiles(prev => [...prev, ...files]);
+                if (e.dataTransfer.files) handleAddFiles(e.dataTransfer.files);
               }}
-              onClick={() => {
-                const fakeFiles = ["interview-footage.mp4", "field-photos.zip", "report-2024.pdf"];
-                const randomFile = fakeFiles[Math.floor(Math.random() * fakeFiles.length)];
-                setUploadedFiles(prev => [...prev, randomFile]);
-              }}
+              onClick={() => fileInputRef.current?.click()}
             >
               <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-3" style={{ background: "#F0FDF4" }}>
                 <Upload size={22} style={{ color: "#15803D" }} />
@@ -207,20 +274,15 @@ export function CreateProjectWizard({ navigate }: Props) {
 
             {uploadedFiles.length > 0 && (
               <div className="flex flex-col gap-2">
-                <div style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A", marginBottom: "4px" }}>Uploaded Files ({uploadedFiles.length})</div>
+                <div style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A", marginBottom: "4px" }}>Selected Files ({uploadedFiles.length})</div>
                 {uploadedFiles.map((file, i) => (
                   <div key={i} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
                     <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: "#F0FDF4" }}>
                       <FileText size={14} style={{ color: "#15803D" }} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }} className="truncate">{file}</div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <div className="flex-1 h-1 rounded-full" style={{ background: "#E2E8F0" }}>
-                          <div className="h-1 rounded-full" style={{ width: "100%", background: "#15803D" }} />
-                        </div>
-                        <span style={{ fontSize: "10px", color: "#15803D", fontWeight: 600 }}>Ready</span>
-                      </div>
+                      <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }} className="truncate">{file.name}</div>
+                      <div style={{ fontSize: "11px", color: "#64748B" }}>{(file.size / 1024 / 1024).toFixed(1)} MB</div>
                     </div>
                     <button onClick={() => setUploadedFiles(prev => prev.filter((_, j) => j !== i))}>
                       <X size={14} style={{ color: "#94A3B8" }} />
@@ -247,12 +309,12 @@ export function CreateProjectWizard({ navigate }: Props) {
                 <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="A documentary showcasing our work with 1,200 refugees across 3 counties..." rows={3} style={inputStyle} />
               </div>
               <div>
-                <label style={{ fontSize: "13px", fontWeight: 500, color: "#334155", marginBottom: "6px", display: "block" }}>Goal</label>
-                <input value={goal} onChange={e => setGoal(e.target.value)} placeholder="Raise $50,000 for education programs" style={inputStyle} />
+                <label style={{ fontSize: "13px", fontWeight: 500, color: "#334155", marginBottom: "6px", display: "block" }}>Project Goal / Prompt for AI</label>
+                <textarea value={goal} onChange={e => setGoal(e.target.value)} placeholder="Generate a 3-minute impact documentary that highlights community transformation..." rows={3} style={inputStyle} />
               </div>
               <div>
                 <label style={{ fontSize: "13px", fontWeight: 500, color: "#334155", marginBottom: "6px", display: "block" }}>Target Audience</label>
-                <input value={audience} onChange={e => setAudience(e.target.value)} placeholder="Donors, partner organizations, and social media followers" style={inputStyle} />
+                <input value={audience} onChange={e => setAudience(e.target.value)} placeholder="Donors, community stakeholders, general public..." style={inputStyle} />
               </div>
             </div>
           </div>
@@ -261,23 +323,26 @@ export function CreateProjectWizard({ navigate }: Props) {
         {/* Step 4: Style */}
         {step === 4 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Choose a style</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>How should your content feel?</p>
+            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Content Style</h2>
+            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose the narrative tone for your content.</p>
             <div className="grid grid-cols-2 gap-3">
-              {styles.map(s => (
-                <button
-                  key={s.id}
-                  onClick={() => setSelectedStyle(s.id)}
-                  className="p-4 rounded-2xl text-left transition-all flex items-center justify-between"
-                  style={{
-                    background: selectedStyle === s.id ? "#F0FDF4" : "white",
-                    border: selectedStyle === s.id ? "2px solid #15803D" : "1.5px solid #E2E8F0",
-                  }}
-                >
-                  <span style={{ fontWeight: 500, fontSize: "13px", color: selectedStyle === s.id ? "#15803D" : "#0F172A" }}>{s.label}</span>
-                  {selectedStyle === s.id && <Check size={14} style={{ color: "#15803D" }} />}
-                </button>
-              ))}
+              {styles.map((style) => {
+                const isSelected = selectedStyle === style.id;
+                return (
+                  <button
+                    key={style.id}
+                    onClick={() => setSelectedStyle(style.id)}
+                    className="p-4 rounded-2xl text-left transition-all"
+                    style={{
+                      background: isSelected ? "#F0FDF4" : "white",
+                      border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: "13px", color: isSelected ? "#15803D" : "#0F172A" }}>{style.label}</div>
+                    {isSelected && <Check size={14} style={{ color: "#15803D", marginTop: "6px" }} />}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -285,11 +350,12 @@ export function CreateProjectWizard({ navigate }: Props) {
         {/* Step 5: Voice */}
         {step === 5 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Select a voice</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose the narrator voice for your content.</p>
+            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Voice Selection</h2>
+            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose the narrator voice for your production.</p>
             <div className="flex flex-col gap-3">
-              {voices.map(voice => {
+              {voiceTones.map((voice) => {
                 const isSelected = selectedVoice === voice.id;
+                const initials = voice.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
                 return (
                   <button
                     key={voice.id}
@@ -297,25 +363,18 @@ export function CreateProjectWizard({ navigate }: Props) {
                     className="flex items-center gap-4 p-4 rounded-2xl text-left transition-all"
                     style={{
                       background: isSelected ? "#F0FDF4" : "white",
-                      border: isSelected ? "2px solid #15803D" : "1.5px solid #E2E8F0",
+                      border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
                     }}
                   >
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: isSelected ? "#15803D" : "#334155", fontSize: "13px", fontWeight: 600 }}>
-                      {voice.gender === "Male" ? "♂" : "♀"}
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: isSelected ? "#15803D" : "#334155", fontSize: "14px", fontWeight: 700 }}>
+                      {initials}
                     </div>
                     <div className="flex-1">
-                      <div style={{ fontWeight: 600, fontSize: "13px", color: isSelected ? "#15803D" : "#0F172A" }}>{voice.name}</div>
-                      <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
-                        {voice.gender} · {voice.lang} · {voice.tone}
-                      </div>
+                      <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{voice.name}</div>
+                      <div style={{ fontSize: "12px", color: "#64748B", marginTop: "2px" }}>{voice.gender} · {voice.lang}</div>
+                      <div style={{ fontSize: "11px", color: "#10B981", marginTop: "2px" }}>{voice.tone}</div>
                     </div>
-                    <button
-                      className="w-8 h-8 rounded-full flex items-center justify-center"
-                      style={{ background: isSelected ? "#15803D" : "#F1F5F9" }}
-                      onClick={e => { e.stopPropagation(); }}
-                    >
-                      <Play size={12} style={{ color: isSelected ? "white" : "#64748B" }} />
-                    </button>
+                    {isSelected && <Check size={18} style={{ color: "#15803D" }} />}
                   </button>
                 );
               })}
@@ -326,32 +385,28 @@ export function CreateProjectWizard({ navigate }: Props) {
         {/* Step 6: Outputs */}
         {step === 6 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>What do you want to generate?</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Select all outputs MediaForge should create.</p>
+            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Select Outputs</h2>
+            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose which formats you want MediaForge to generate for this project.</p>
             <div className="grid grid-cols-3 gap-3">
-              {outputOptions.map(opt => {
-                const isSelected = selectedOutputs.includes(opt.id);
+              {outputOptions.map((output) => {
+                const isSelected = selectedOutputs.includes(output.id);
                 return (
                   <button
-                    key={opt.id}
-                    onClick={() => toggleOutput(opt.id)}
-                    className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all"
+                    key={output.id}
+                    onClick={() => toggleOutput(output.id)}
+                    className="flex flex-col items-center p-4 rounded-2xl transition-all"
                     style={{
                       background: isSelected ? "#F0FDF4" : "white",
-                      border: isSelected ? "2px solid #15803D" : "1.5px solid #E2E8F0",
+                      border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
                     }}
                   >
-                    <span style={{ fontSize: "22px" }}>{opt.emoji}</span>
-                    <span style={{ fontSize: "11px", fontWeight: 500, color: isSelected ? "#15803D" : "#334155", textAlign: "center", lineHeight: 1.3 }}>
-                      {opt.label}
-                    </span>
+                    <div style={{ fontSize: "24px", marginBottom: "6px" }}>{output.emoji}</div>
+                    <div style={{ fontSize: "11px", fontWeight: 600, color: isSelected ? "#15803D" : "#334155" }}>{output.label}</div>
+                    {isSelected && <Check size={12} style={{ color: "#15803D", marginTop: "4px" }} />}
                   </button>
                 );
               })}
             </div>
-            <p style={{ fontSize: "12px", color: "#64748B", marginTop: "12px" }}>
-              {selectedOutputs.length} output{selectedOutputs.length !== 1 ? "s" : ""} selected
-            </p>
           </div>
         )}
 
@@ -365,14 +420,14 @@ export function CreateProjectWizard({ navigate }: Props) {
               {[
                 { label: "Content Type", value: contentTypes.find(t => t.id === selectedType)?.label || "—" },
                 { label: "Project Name", value: projectName || "Untitled Project" },
-                { label: "Files Uploaded", value: `${uploadedFiles.length} file${uploadedFiles.length !== 1 ? "s" : ""}` },
+                { label: "Files Selected", value: `${uploadedFiles.length} file${uploadedFiles.length !== 1 ? "s" : ""}` },
                 { label: "Style", value: styles.find(s => s.id === selectedStyle)?.label || "—" },
-                { label: "Voice", value: voices.find(v => v.id === selectedVoice)?.name || "—" },
-                { label: "Outputs", value: `${selectedOutputs.length} selected` },
+                { label: "Voice", value: voiceTones.find(v => v.id === selectedVoice)?.name || "—" },
+                { label: "Outputs", value: selectedOutputs.length > 0 ? selectedOutputs.join(", ") : "—" },
               ].map(item => (
                 <div key={item.label} className="flex justify-between items-center p-4 rounded-xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
                   <span style={{ fontSize: "13px", color: "#64748B" }}>{item.label}</span>
-                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A" }}>{item.value}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A", maxWidth: "55%", textAlign: "right", wordBreak: "break-word" }}>{item.value}</span>
                 </div>
               ))}
             </div>
@@ -386,6 +441,17 @@ export function CreateProjectWizard({ navigate }: Props) {
                 <div style={{ fontSize: "12px", color: "#064E3B" }}>3–8 minutes depending on content length</div>
               </div>
             </div>
+
+            {submitError && (
+              <div className="mt-4 flex items-start gap-3 p-4 rounded-2xl bg-red-50 border border-red-200">
+                <AlertCircle size={18} className="text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-sm text-red-800">Failed to create project</div>
+                  <div className="text-xs text-red-700 mt-0.5">{submitError}</div>
+                  <div className="text-xs text-red-600 mt-1">Make sure the backend server is running at localhost:5000</div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -397,19 +463,24 @@ export function CreateProjectWizard({ navigate }: Props) {
             if (step < totalSteps) {
               setStep(s => s + 1);
             } else {
-              navigate("generating", { projectName: projectName || "My Project", outputs: selectedOutputs });
+              handleGenerate();
             }
           }}
-          disabled={!canContinue()}
+          disabled={!canContinue() || submitting}
           className="w-full py-4 rounded-2xl text-white transition-all flex items-center justify-center gap-2 shadow-md"
           style={{
-            background: canContinue() ? "#15803D" : "#CBD5E1",
+            background: (canContinue() && !submitting) ? "#15803D" : "#CBD5E1",
             fontWeight: 600, fontSize: "15px",
-            cursor: canContinue() ? "pointer" : "not-allowed"
+            cursor: (canContinue() && !submitting) ? "pointer" : "not-allowed"
           }}
         >
-          {step === totalSteps ? "🚀 Generate Content" : "Continue"}
-          {step < totalSteps && <ChevronRight size={16} />}
+          {submitting ? (
+            <><Loader2 size={16} className="animate-spin" /> Creating Project…</>
+          ) : step === totalSteps ? (
+            "🚀 Generate Content"
+          ) : (
+            <>Continue <ChevronRight size={16} /></>
+          )}
         </button>
       </div>
     </div>

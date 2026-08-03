@@ -88,7 +88,7 @@ class GeneratedContentRepository:
         self,
         *,
         project_id: uuid.UUID,
-        knowledge_record_id: uuid.UUID,
+        knowledge_record_id: uuid.UUID | None = None,
         content_type: str,
         tone: str,
     ) -> GeneratedContent:
@@ -138,7 +138,7 @@ class GeneratedContentRepository:
         self,
         *,
         project_id: uuid.UUID,
-        knowledge_record_id: uuid.UUID,
+        knowledge_record_id: uuid.UUID | None = None,
         content_type: str,
         tone: str,
     ) -> GeneratedContent:

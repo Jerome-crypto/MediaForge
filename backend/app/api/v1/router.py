@@ -19,6 +19,7 @@ from app.api.v1 import (
     voices,
     settings,
     social,
+    templates,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -37,4 +38,6 @@ api_router.include_router(narration.router)
 api_router.include_router(videos.router)
 api_router.include_router(settings.router)
 api_router.include_router(social.router)
+api_router.include_router(templates.router)
+
 

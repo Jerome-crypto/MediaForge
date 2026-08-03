@@ -1,0 +1,7 @@
+{
+  "llm_provider_type": "groq",
+  "llm_base_url": "https://api.groq.com/openai/v1",
+  "llm_model": "llama-3.3-70b-versatile",
+  "whisper_provider": "groq",
+  "llm_api_key": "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"
+}

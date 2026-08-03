@@ -104,7 +104,7 @@ export default function App() {
   return (
     <Layout navigate={navigate} activeTab={getActiveTab(screen)}>
       {screen === "dashboard"     && <Dashboard navigate={navigate} user={user} />}
-      {screen === "create"        && <CreateProjectWizard navigate={navigate} />}
+      {screen === "create"        && <CreateProjectWizard navigate={navigate} params={params} />}
       {screen === "generating"    && <GenerationScreen navigate={navigate} params={params} />}
       {screen === "workspace"     && <ProjectWorkspace navigate={navigate} params={params} />}
       {screen === "library"       && <ProjectLibrary navigate={navigate} />}

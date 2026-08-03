@@ -38,9 +38,10 @@ class ConnectAccountRequest(SchemaBase):
 class PublishPostRequest(SchemaBase):
     project_id: UUID
     content_id: UUID | None = None
-    account_ids: list[UUID] = Field(min_length=1, description="List of target account IDs to publish to")
+    account_ids: list[UUID] = Field(min_length=1, description="List of target account IDs to publish or schedule for")
     post_text: str = Field(description="Text body of the post")
     media_url: str | None = Field(default=None, description="Optional video or image attachment URL")
+    scheduled_at: datetime | None = Field(default=None, description="Optional future ISO datetime to schedule publication")
 
 
 class SocialPublicationResponse(SchemaBase):
@@ -52,6 +53,7 @@ class SocialPublicationResponse(SchemaBase):
     post_text: str
     post_url: str | None = None
     status: str
+    scheduled_at: datetime | None = None
     published_at: datetime = Field(default_factory=_utcnow)
 
 

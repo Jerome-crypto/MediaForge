@@ -22,7 +22,7 @@ class ContentVersionResponse(SchemaBase):
 class GeneratedContentResponse(SchemaBase):
     id: uuid.UUID
     project_id: uuid.UUID
-    knowledge_record_id: uuid.UUID
+    knowledge_record_id: uuid.UUID | None = None
     content_type: str
     tone: str
     status: str

@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends, status
 
 from app.api.deps import get_current_user, get_narration_service
 from app.models.user import User
-from app.schemas.voice import VoiceListResponse, VoicePreviewResponse, VoiceResponse
+from app.schemas.voice import (
+    CreateCustomVoiceRequest,
+    VoiceListResponse,
+    VoicePreviewResponse,
+    VoiceResponse,
+)
 from app.services.narration import NarrationService
 
 router = APIRouter(prefix="/voices", tags=["voices"])
@@ -20,6 +25,21 @@ async def list_voices(
     service: Annotated[NarrationService, Depends(get_narration_service)],
 ) -> VoiceListResponse:
     return await service.list_voices()
+
+
+@router.post("/custom", response_model=VoiceResponse, status_code=status.HTTP_201_CREATED)
+async def create_custom_voice(
+    payload: CreateCustomVoiceRequest,
+    _current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[NarrationService, Depends(get_narration_service)],
+) -> VoiceResponse:
+    return await service.create_custom_voice(
+        name=payload.name,
+        language=payload.language,
+        gender=payload.gender,
+        description=payload.description,
+        engine=payload.engine,
+    )
 
 
 @router.get("/{voice_id}", response_model=VoiceResponse)
@@ -38,3 +58,4 @@ async def preview_voice(
     service: Annotated[NarrationService, Depends(get_narration_service)],
 ) -> VoicePreviewResponse:
     return await service.preview_voice(voice_id)
+

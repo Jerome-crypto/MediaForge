@@ -55,8 +55,8 @@ class GeneratedContent(Base, UUIDPKMixin, TimestampMixin):
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
-    knowledge_record_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("knowledge_records.id", ondelete="CASCADE"), index=True
+    knowledge_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("knowledge_records.id", ondelete="CASCADE"), nullable=True, index=True
     )
     content_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     tone: Mapped[str] = mapped_column(String(32), nullable=False, default=ContentTone.PROFESSIONAL.value)
@@ -67,7 +67,7 @@ class GeneratedContent(Base, UUIDPKMixin, TimestampMixin):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     project: Mapped[Project] = relationship("Project", back_populates="generated_content")
-    knowledge_record: Mapped[KnowledgeRecord] = relationship(
+    knowledge_record: Mapped[KnowledgeRecord | None] = relationship(
         "KnowledgeRecord", back_populates="generated_content"
     )
     versions: Mapped[list[ContentVersion]] = relationship(

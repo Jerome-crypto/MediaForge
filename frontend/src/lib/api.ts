@@ -144,15 +144,35 @@ export const api = {
   },
 
   generateContent(projectId: string, contentType: string, prompt?: string): Promise<any> {
-    return request("/content/generate", {
+    return request(`/projects/${projectId}/generate`, {
       method: "POST",
-      body: JSON.stringify({ project_id: projectId, content_type: contentType, prompt }),
+      body: JSON.stringify({ content_type: contentType, prompt }),
     });
   },
 
-  deleteProject(projectId: string): Promise<Project> {
+  generateProjectContent(projectId: string, contentType: string, prompt?: string): Promise<any> {
+    return this.generateContent(projectId, contentType, prompt);
+  },
+
+  listGeneratedContent(projectId: string): Promise<{ items: any[]; total: number }> {
+    return request(`/content/project/${projectId}`);
+  },
+
+  getGeneratedContent(contentId: string): Promise<any> {
+    return request(`/content/${contentId}`);
+  },
+
+  updateProject(projectId: string, data: { title?: string; description?: string; status?: string }): Promise<import("./types").Project> {
+    return request(`/projects/${projectId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  deleteProject(projectId: string): Promise<import("./types").Project> {
     return request(`/projects/${projectId}`, { method: "DELETE" });
   },
+
 
   // ── Video ─────────────────────────────────────────────────────────────────
 
@@ -232,8 +252,22 @@ export const api = {
     return request("/voices");
   },
 
-  getVoicePreview(voiceId: string): Promise<{ audio_url?: string; download_url?: string; text?: string }> {
+  getVoicePreview(voiceId: string): Promise<{ voice: any; preview_url: string; duration_seconds: number }> {
     return request(`/voices/${voiceId}/preview`, { method: "POST" });
+  },
+
+  createCustomVoice(payload: {
+    name: string;
+    language?: string;
+    gender?: string;
+    description?: string;
+    engine?: string;
+    tone?: string;
+  }): Promise<any> {
+    return request("/voices/custom", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   listProjectPodcasts(projectId: string): Promise<{ items: any[]; total: number }> {
@@ -242,6 +276,20 @@ export const api = {
 
   listProjectNarrations(projectId: string): Promise<{ items: any[]; total: number }> {
     return request(`/narration/project/${projectId}`);
+  },
+
+  // ── Templates ─────────────────────────────────────────────────────────────
+
+  listTemplates(category?: string, query?: string): Promise<import("./types").Template[]> {
+    const params = new URLSearchParams();
+    if (category && category !== "All") params.set("category", category);
+    if (query) params.set("query", query);
+    const qs = params.toString();
+    return request(`/templates${qs ? `?${qs}` : ""}`);
+  },
+
+  getTemplate(templateId: string): Promise<import("./types").Template> {
+    return request(`/templates/${templateId}`);
   },
 
   // ── Social Media & Direct Publishing ─────────────────────────────────────
@@ -270,7 +318,8 @@ export const api = {
     postText: string,
     accountIds: string[],
     contentId?: string,
-    mediaUrl?: string
+    mediaUrl?: string,
+    scheduledAt?: string | null
   ): Promise<{ publications: import("./types").SocialPublication[]; total_published: number }> {
     return request("/social/publish", {
       method: "POST",
@@ -280,6 +329,7 @@ export const api = {
         account_ids: accountIds,
         post_text: postText,
         media_url: mediaUrl || null,
+        scheduled_at: scheduledAt || null,
       }),
     });
   },
@@ -288,7 +338,15 @@ export const api = {
     return request(`/social/publications/project/${projectId}`);
   },
 
-  previewVoice(voiceId: string): Promise<{ voice_id: string; audio_url: string; sample_text: string }> {
+  listSocialQueue(): Promise<import("./types").SocialPublication[]> {
+    return request("/social/queue");
+  },
+
+  getSocialOAuthUrl(platform: string): Promise<{ url: string; platform: string; client_id: string; redirect_uri: string }> {
+    return request(`/social/oauth/${platform.toLowerCase()}/authorize`);
+  },
+
+  previewVoice(voiceId: string): Promise<{ voice: any; preview_url: string; duration_seconds: number }> {
     return request(`/voices/${voiceId}/preview`, { method: "POST" });
   },
 

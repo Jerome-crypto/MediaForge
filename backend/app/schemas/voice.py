@@ -90,3 +90,13 @@ class VoicePreviewResponse(SchemaBase):
     voice: VoiceResponse
     preview_url: str
     duration_seconds: float
+
+
+class CreateCustomVoiceRequest(SchemaBase):
+    name: str
+    language: str = "English"
+    gender: str = "Male"
+    description: str = "Custom voice profile"
+    engine: str = "piper"
+    tone: str | None = None
+

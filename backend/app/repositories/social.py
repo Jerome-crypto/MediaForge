@@ -63,7 +63,9 @@ class SocialRepository:
         social_account_id: uuid.UUID,
         platform: str,
         post_text: str,
-        post_url: str,
+        post_url: str | None = None,
+        status: str = PublicationStatus.PUBLISHED.value,
+        scheduled_at: datetime | None = None,
     ) -> SocialPublication:
         pub = SocialPublication(
             project_id=project_id,
@@ -72,7 +74,8 @@ class SocialRepository:
             platform=platform,
             post_text=post_text,
             post_url=post_url,
-            status=PublicationStatus.PUBLISHED.value,
+            status=status,
+            scheduled_at=scheduled_at,
         )
         self._session.add(pub)
         await self._session.flush()
@@ -87,3 +90,34 @@ class SocialRepository:
         )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_due_scheduled_publications(self) -> list[SocialPublication]:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        stmt = (
+            select(SocialPublication)
+            .where(
+                SocialPublication.status == PublicationStatus.SCHEDULED.value,
+                SocialPublication.scheduled_at <= now,
+            )
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_user_queue(self, user_id: uuid.UUID) -> list[SocialPublication]:
+        from app.models.project import Project
+        stmt = (
+            select(SocialPublication)
+            .join(Project, SocialPublication.project_id == Project.id)
+            .where(
+                Project.owner_id == user_id,
+                SocialPublication.status == PublicationStatus.SCHEDULED.value,
+            )
+            .order_by(SocialPublication.scheduled_at.asc())
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def cancel_publication(self, publication: SocialPublication) -> None:
+        await self._session.delete(publication)
+        await self._session.flush()
