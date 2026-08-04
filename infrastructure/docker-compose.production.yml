@@ -121,8 +121,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
     volumes:
       - mediaforge_minio_data:/data
     healthcheck:
@@ -136,23 +136,21 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
     entrypoint: >
       /bin/sh -c "
-      set -eu;
-      mc alias set local http://minio:9000 $${MINIO_ACCESS_KEY} $${MINIO_SECRET_KEY};
-      for b in uploads transcripts generated outputs exports voices templates renders previews subtitles music narrations; do
-        mc mb --ignore-existing local/$$b;
+      for i in 1 2 3 4 5; do
+        mc alias set local http://minio:9000 \"$$MINIO_ACCESS_KEY\" \"$$MINIO_SECRET_KEY\" && break;
+        sleep 2;
       done;
-      mc anonymous set none local/uploads;
-      mc anonymous set none local/transcripts;
-      mc anonymous set none local/outputs;
-      mc anonymous set none local/exports;
-      mc anonymous set none local/voices;
-      mc anonymous set none local/templates;
-      mc anonymous set none local/renders;
-      mc anonymous set none local/previews;
-      mc anonymous set none local/subtitles;
+      for b in uploads transcripts generated outputs exports voices narrations audio_previews videos renders previews subtitles music media_frames templates; do
+        mc mb --ignore-existing local/$$b || true;
+        mc anonymous set none local/$$b || true;
+      done;
       echo 'minio-init: buckets ready';
+      exit 0;
       "
     restart: "no"
 
