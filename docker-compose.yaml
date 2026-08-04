@@ -1,0 +1,162 @@
+name: mediaforge
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "5000"
+    environment:
+      APP_ENV: production
+      RUN_MIGRATIONS: "true"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-mediaforge.digitovolt.com}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_SECURE: "false"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://mediaforge.digitovolt.com}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["dramatiq", "app.workers.broker", "-p", "2", "-t", "2"]
+    environment:
+      APP_ENV: production
+      RUN_MIGRATIONS: "false"
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-mediaforge.digitovolt.com}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_SECURE: "false"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://mediaforge.digitovolt.com}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mediaforge}
+      POSTGRES_USER: ${POSTGRES_USER:-mediaforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - mediaforge_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mediaforge} -d $${POSTGRES_DB:-mediaforge}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - mediaforge_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:RELEASE.2024-09-13T20-26-02Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - mediaforge_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-09-16T17-43-14Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      set -eu;
+      mc alias set local http://minio:9000 $${MINIO_ACCESS_KEY} $${MINIO_SECRET_KEY};
+      for b in uploads transcripts generated outputs exports voices templates renders previews subtitles music narrations; do
+        mc mb --ignore-existing local/$$b;
+      done;
+      mc anonymous set none local/uploads;
+      mc anonymous set none local/transcripts;
+      mc anonymous set none local/outputs;
+      mc anonymous set none local/exports;
+      mc anonymous set none local/voices;
+      mc anonymous set none local/templates;
+      mc anonymous set none local/renders;
+      mc anonymous set none local/previews;
+      mc anonymous set none local/subtitles;
+      echo 'minio-init: buckets ready';
+      "
+    restart: "no"
+
+volumes:
+  mediaforge_postgres_data:
+  mediaforge_redis_data:
+  mediaforge_minio_data:
