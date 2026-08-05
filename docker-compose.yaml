@@ -8,6 +8,10 @@ services:
     restart: unless-stopped
     expose:
       - "80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mediaforge-frontend.rule=Host(`mediaforge.digitovolt.com`)"
+      - "traefik.http.services.mediaforge-frontend.loadbalancer.server.port=80"
     depends_on:
       backend:
         condition: service_healthy
