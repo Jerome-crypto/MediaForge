@@ -84,7 +84,9 @@ logs/
 # --- MediaForge runtime artefacts ---
 runtime/
 artifacts/
-exports/
+/exports/
+!backend/app/**/exports/
+!backend/app/**/exports/**
 uploads/
 tmp/
 temp/

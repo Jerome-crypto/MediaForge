@@ -145,7 +145,7 @@ services:
         mc alias set local http://minio:9000 \"$$MINIO_ACCESS_KEY\" \"$$MINIO_SECRET_KEY\" && break;
         sleep 2;
       done;
-      for b in uploads transcripts generated outputs exports voices narrations audio_previews videos renders previews subtitles music media_frames templates; do
+      for b in uploads transcripts generated outputs exports voices narrations audio-previews videos renders previews subtitles music media-frames templates; do
         mc mb --ignore-existing local/$$b || true;
         mc anonymous set none local/$$b || true;
       done;
