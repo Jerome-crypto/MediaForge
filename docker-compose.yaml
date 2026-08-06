@@ -20,6 +20,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 15s
 
   backend:
     build:
@@ -58,7 +59,8 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 30s
 
   worker:
     build:
@@ -86,6 +88,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
       WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
     depends_on:
+      backend:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
