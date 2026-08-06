@@ -32,22 +32,22 @@ services:
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "true"
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
-      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-mediaforge.digitovolt.com}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
-      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_REGION: ${MINIO_REGION}
       MINIO_SECURE: "false"
-      JWT_SECRET: ${JWT_SECRET:-mediaforge_production_jwt_secret_key_change_me}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-mediaforge_production_jwt_refresh_secret_key_change_me}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://mediaforge.digitovolt.com}
-      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
-      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER}
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,22 +71,22 @@ services:
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "false"
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
-      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-mediaforge.digitovolt.com}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
-      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_REGION: ${MINIO_REGION}
       MINIO_SECURE: "false"
-      JWT_SECRET: ${JWT_SECRET:-mediaforge_production_jwt_secret_key_change_me}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-mediaforge_production_jwt_refresh_secret_key_change_me}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://mediaforge.digitovolt.com}
-      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
-      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER}
     depends_on:
       backend:
         condition: service_healthy
@@ -101,13 +101,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-mediaforge}
-      POSTGRES_USER: ${POSTGRES_USER:-mediaforge}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mediaforge}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - mediaforge_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mediaforge} -d ${POSTGRES_DB:-mediaforge}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -129,8 +129,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
     volumes:
       - mediaforge_minio_data:/data
     healthcheck:
@@ -145,8 +145,8 @@ services:
       minio:
         condition: service_healthy
     environment:
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
     entrypoint: >
       /bin/sh -c "
       for i in 1 2 3 4 5; do
