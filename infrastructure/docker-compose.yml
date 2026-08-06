@@ -16,15 +16,15 @@ services:
     container_name: mediaforge-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${MEDIAFORGE_DB_NAME:-mediaforge}
-      POSTGRES_USER: ${MEDIAFORGE_DB_USER:-mediaforge}
-      POSTGRES_PASSWORD: ${MEDIAFORGE_DB_PASSWORD:-mediaforge}
+      POSTGRES_DB: ${MEDIAFORGE_DB_NAME:-${POSTGRES_DB:-mediaforge}}
+      POSTGRES_USER: ${MEDIAFORGE_DB_USER:-${POSTGRES_USER:-mediaforge}}
+      POSTGRES_PASSWORD: ${MEDIAFORGE_DB_PASSWORD:-${POSTGRES_PASSWORD:-mediaforge}}
     ports:
       - "${MEDIAFORGE_DB_PORT:-5432}:5432"
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${MEDIAFORGE_DB_USER:-mediaforge} -d ${MEDIAFORGE_DB_NAME:-mediaforge}"]
+      test: ["CMD-SHELL", "pg_isready -U ${MEDIAFORGE_DB_USER:-${POSTGRES_USER:-mediaforge}} -d ${MEDIAFORGE_DB_NAME:-${POSTGRES_DB:-mediaforge}}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -104,8 +104,8 @@ services:
         condition: service_completed_successfully
     environment:
       APP_ENV: development
-      DATABASE_URL: postgresql+asyncpg://${MEDIAFORGE_DB_USER:-mediaforge}:${MEDIAFORGE_DB_PASSWORD:-mediaforge}@postgres:5432/${MEDIAFORGE_DB_NAME:-mediaforge}
-      DATABASE_URL_SYNC: postgresql://${MEDIAFORGE_DB_USER:-mediaforge}:${MEDIAFORGE_DB_PASSWORD:-mediaforge}@postgres:5432/${MEDIAFORGE_DB_NAME:-mediaforge}
+      DATABASE_URL: postgresql+asyncpg://${MEDIAFORGE_DB_USER:-${POSTGRES_USER:-mediaforge}}:${MEDIAFORGE_DB_PASSWORD:-${POSTGRES_PASSWORD:-mediaforge}}@postgres:5432/${MEDIAFORGE_DB_NAME:-${POSTGRES_DB:-mediaforge}}
+      DATABASE_URL_SYNC: postgresql://${MEDIAFORGE_DB_USER:-${POSTGRES_USER:-mediaforge}}:${MEDIAFORGE_DB_PASSWORD:-${POSTGRES_PASSWORD:-mediaforge}}@postgres:5432/${MEDIAFORGE_DB_NAME:-${POSTGRES_DB:-mediaforge}}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
       MINIO_PUBLIC_ENDPOINT: localhost:9000
