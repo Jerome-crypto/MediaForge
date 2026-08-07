@@ -11,10 +11,58 @@
     <style>
       html, body { height: 100%; margin: 0; font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
       #root { height: 100%; }
+
+      /* ── Google Translate banner suppression ────────────────────────────── */
+      /* Hide the floating Google bar that GT injects at the top of the page  */
+      .goog-te-banner-frame,
+      .goog-te-balloon-frame,
+      #goog-gt-tt,
+      .goog-te-menu-value:focus,
+      .goog-logo-link { display: none !important; }
+      body { top: 0 !important; }
+      iframe.goog-te-banner-frame { display: none !important; }
+      /* Hide the select widget itself (we drive it via JS) */
+      #google_translate_element { display: none !important; }
     </style>
   </head>
   <body>
     <div id="root"></div>
+
+    <!-- Google Translate hidden widget (required for GT to initialise) -->
+    <div id="google_translate_element"></div>
+
+    <script type="text/javascript">
+      function googleTranslateElementInit() {
+        new google.translate.TranslateElement(
+          { pageLanguage: 'en', autoDisplay: false },
+          'google_translate_element'
+        );
+      }
+
+      /**
+       * Programmatically switch language.
+       * combo should be "en|fr", "en|sw", etc.
+       * Mirrors what GT's own widget does when the <select> changes.
+       */
+      window.doGTranslate = function(combo) {
+        if (window.google && window.google.translate) {
+          var sel = document.querySelector('#google_translate_element select');
+          if (sel) {
+            var lang = combo.split('|')[1];
+            sel.value = lang;
+            // Fire a change event so GT actually applies the translation
+            var event = document.createEvent('HTMLEvents');
+            event.initEvent('change', true, true);
+            sel.dispatchEvent(event);
+          }
+        }
+      };
+    </script>
+    <script
+      type="text/javascript"
+      src="//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"
+    ></script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

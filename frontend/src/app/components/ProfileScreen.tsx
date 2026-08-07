@@ -7,6 +7,25 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 
+// Extend window to include Google Translate programmatic API
+declare global {
+  interface Window {
+    doGTranslate?: (combo: string) => void;
+  }
+}
+
+/** Maps display label → Google Translate language code */
+const GT_LANGUAGES: { label: string; code: string; flag: string }[] = [
+  { label: "English",    code: "en", flag: "🇬🇧" },
+  { label: "Swahili",    code: "sw", flag: "🇰🇪" },
+  { label: "French",     code: "fr", flag: "🇫🇷" },
+  { label: "Arabic",     code: "ar", flag: "🇸🇦" },
+  { label: "Spanish",    code: "es", flag: "🇪🇸" },
+  { label: "Portuguese", code: "pt", flag: "🇵🇹" },
+  { label: "German",     code: "de", flag: "🇩🇪" },
+  { label: "Chinese",    code: "zh-CN", flag: "🇨🇳" },
+];
+
 interface Props {
   navigate: NavigateFn;
   user: User | null;
@@ -18,6 +37,25 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
     return localStorage.getItem("mediaforge_dark") === "true";
   });
   const [lang, setLang] = useState(localStorage.getItem("mediaforge_lang") || "English");
+
+  // Apply Google Translate whenever the selected language changes
+  const handleLanguageChange = (label: string, code: string) => {
+    setLang(label);
+    localStorage.setItem("mediaforge_lang", label);
+    if (code === "en") {
+      // Restore to original English — reload clears GT cookie
+      const gtCookie = document.cookie
+        .split("; ")
+        .find(row => row.startsWith("googtrans="));
+      if (gtCookie) {
+        document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+        document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=" + location.hostname;
+        window.location.reload();
+      }
+    } else {
+      window.doGTranslate?.(`en|${code}`);
+    }
+  };
 
   // Storage stats
   const [storageUsed, setStorageUsed] = useState(0);
@@ -40,11 +78,6 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
     document.documentElement.classList.toggle("dark", darkMode);
     localStorage.setItem("mediaforge_dark", String(darkMode));
   }, [darkMode]);
-
-  // Persist language preference
-  useEffect(() => {
-    localStorage.setItem("mediaforge_lang", lang);
-  }, [lang]);
 
   // Load real storage stats
   useEffect(() => {
@@ -237,20 +270,37 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
 
         {/* Language */}
         <div className="mb-5">
-          <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>LANGUAGE</div>
-          <div className="flex gap-2 flex-wrap">
-            {["English", "Swahili", "French", "Arabic"].map(l => (
-              <button key={l} onClick={() => setLang(l)}
-                className="px-4 py-2 rounded-xl transition-all"
-                style={{
-                  background: lang === l ? "#15803D" : "white",
-                  color: lang === l ? "white" : "#64748B",
-                  border: lang === l ? "none" : "1.5px solid #E2E8F0",
-                  fontSize: "13px", fontWeight: 500
-                }}>
-                {l}
-              </button>
-            ))}
+          <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}
+            className="flex items-center gap-2">
+            <Globe size={12} />
+            LANGUAGE &amp; TRANSLATION
+          </div>
+          <div className="rounded-2xl p-4" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+            <p style={{ fontSize: "11px", color: "#94A3B8", marginBottom: "12px" }}>
+              The entire app interface will be translated via Google Translate.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {GT_LANGUAGES.map(({ label, code, flag }) => (
+                <button
+                  key={label}
+                  onClick={() => handleLanguageChange(label, code)}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl transition-all text-left"
+                  style={{
+                    background: lang === label ? "#15803D" : "#F8FAFC",
+                    color: lang === label ? "white" : "#374151",
+                    border: lang === label ? "2px solid #15803D" : "1.5px solid #E2E8F0",
+                    fontSize: "12px",
+                    fontWeight: lang === label ? 600 : 400,
+                  }}
+                >
+                  <span style={{ fontSize: "16px" }}>{flag}</span>
+                  <span>{label}</span>
+                  {lang === label && (
+                    <Check size={12} className="ml-auto" />
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
