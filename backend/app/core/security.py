@@ -112,6 +112,33 @@ def decode_token(token: str, *, expected_type: TokenType) -> dict[str, Any]:
     return payload
 
 
+def create_password_reset_token(email: str) -> str:
+    settings = get_settings()
+    now = _now_utc()
+    exp = now + timedelta(hours=1)
+    payload = {
+        "sub": email,
+        "type": "reset",
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_password_reset_token(token: str) -> str:
+    settings = get_settings()
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except JWTError as exc:
+        raise ValueError(f"invalid or expired reset token: {exc}") from exc
+    if payload.get("type") != "reset":
+        raise ValueError("token is not a password reset token")
+    email = payload.get("sub")
+    if not email:
+        raise ValueError("invalid reset payload")
+    return email
+
+
 # --- Helpers ------------------------------------------------------------------
 
 def _parse_timedelta(value: str) -> timedelta:

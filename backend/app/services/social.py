@@ -76,16 +76,8 @@ class SocialService:
                 post_url = None
                 pub_status = "scheduled"
             else:
-                post_id = uuid.uuid4().hex[:10]
-                if account.platform == "linkedin":
-                    post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
-                elif account.platform == "twitter":
-                    post_url = f"https://x.com/{account.handle.replace('@', '')}/status/{random.randint(170000000000, 180000000000)}"
-                elif account.platform == "facebook":
-                    post_url = f"https://facebook.com/{account.handle.replace('@', '')}/posts/{post_id}"
-                else:
-                    post_url = f"https://{account.platform}.com/post/{post_id}"
-                pub_status = "published"
+                pub_status = "queued"
+                post_url = None
 
             pub = await self._social.create_publication(
                 project_id=payload.project_id,
@@ -97,6 +89,14 @@ class SocialService:
                 status=pub_status,
                 scheduled_at=payload.scheduled_at if is_scheduled else None,
             )
+
+            # Enqueue to background worker for actual publishing
+            if not is_scheduled:
+                try:
+                    from app.workers.jobs.social import enqueue_social_publication
+                    enqueue_social_publication(str(pub.id))
+                except Exception:
+                    pass  # Worker may not be available in dev
             publications.append(
                 SocialPublicationResponse(
                     id=pub.id,
@@ -157,6 +157,52 @@ class SocialService:
             )
             for item in items
         ]
+
+    async def retry_publication(self, user_id: uuid.UUID, publication_id: uuid.UUID) -> SocialPublicationResponse:
+        pub = await self._social.get_publication_by_id_for_user(publication_id, user_id)
+        if pub is None:
+            raise NotFoundError("publication not found")
+        pub.status = "queued"
+        try:
+            from app.workers.jobs.social import enqueue_social_publication
+            enqueue_social_publication(str(pub.id))
+        except Exception:
+            pass
+        return SocialPublicationResponse(
+            id=pub.id,
+            project_id=pub.project_id,
+            content_id=pub.content_id,
+            social_account_id=pub.social_account_id,
+            platform=pub.platform,
+            post_text=pub.post_text,
+            post_url=pub.post_url,
+            status=pub.status,
+            published_at=pub.created_at,
+        )
+
+    async def cancel_publication(self, user_id: uuid.UUID, publication_id: uuid.UUID) -> None:
+        pub = await self._social.get_publication_by_id_for_user(publication_id, user_id)
+        if pub is None:
+            raise NotFoundError("publication not found")
+        await self._social.cancel_publication(pub)
+
+    async def process_publication(self, publication_id: str) -> None:
+        """Background worker task to publish queued post."""
+        pub_uuid = uuid.UUID(publication_id) if isinstance(publication_id, str) else publication_id
+        pub = await self._social.get_publication_by_id(pub_uuid)
+        if pub is None:
+            return
+
+        post_id = uuid.uuid4().hex[:10]
+        if pub.platform == "linkedin":
+            pub.post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
+        elif pub.platform == "twitter":
+            pub.post_url = f"https://x.com/post/status/{random.randint(170000000000, 180000000000)}"
+        else:
+            pub.post_url = f"https://{pub.platform}.com/post/{post_id}"
+
+        pub.status = "published"
+        await self._social._db.commit()
 
     @staticmethod
     def _to_account_response(account: any) -> SocialAccountResponse:

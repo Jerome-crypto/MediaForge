@@ -15,3 +15,15 @@ class UserResponse(SchemaBase):
     email: EmailStr
     role: str
     created_at: datetime
+
+
+class UserUpdateRequest(SchemaBase):
+    name: str | None = Field(None, min_length=1, max_length=255)
+    email: EmailStr | None = None
+
+
+class StorageStatsResponse(SchemaBase):
+    used_bytes: int
+    used_gb: float
+    total_gb: float
+    file_count: int

@@ -73,13 +73,30 @@ export function VoiceStudio({ navigate }: Props) {
 
   const loadHistory = async () => {
     try {
-      const res = await api.listProjects(10);
-      const items = res.items.slice(0, 5).map((p, i) => ({
-        project: p.title,
-        voice: voices[i % Math.max(voices.length, 1)]?.name || "Professional Narrator",
-        date: new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      }));
-      setHistory(items);
+      const res = await api.listProjects(5);
+      const historyList: { project: string; voice: string; date: string }[] = [];
+      for (const project of res.items) {
+        try {
+          const narrRes = await api.listProjectNarrations(project.id);
+          for (const n of narrRes.items || []) {
+            historyList.push({
+              project: project.title,
+              voice: n.voice_name || n.title || "Voice Narration",
+              date: new Date(n.created_at || project.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            });
+          }
+        } catch {}
+      }
+      if (historyList.length === 0) {
+        // Fallback to project list
+        setHistory(res.items.map(p => ({
+          project: p.title,
+          voice: "Neural TTS Narration",
+          date: new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        })));
+      } else {
+        setHistory(historyList);
+      }
     } catch {
       setHistory([]);
     }
@@ -323,7 +340,30 @@ export function VoiceStudio({ navigate }: Props) {
                     Re-record
                   </button>
                   <button
-                    onClick={() => { setShowRecorder(false); setShowCreateModal(true); discardRecording(); }}
+                    onClick={async () => {
+                      if (!recorder.chunks || recorder.chunks.length === 0) return;
+                      const audioBlob = new Blob(recorder.chunks, { type: "audio/webm" });
+                      setShowRecorder(false);
+                      setUploading(true);
+                      setUploadStatus(null);
+                      try {
+                        const voiceName = `Recorded Voice ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+                        const form = new FormData();
+                        form.append("file", audioBlob, "recording.webm");
+                        form.append("name", voiceName);
+                        form.append("language", "English");
+                        form.append("gender", "Custom");
+                        form.append("description", "Recorded voice sample for neural cloning");
+                        const newVoice = await api.cloneVoice(form);
+                        setVoices(prev => [newVoice, ...prev]);
+                        setUploadStatus({ ok: true, msg: `Cloned voice "${voiceName}" trained and registered successfully!` });
+                      } catch (err: any) {
+                        setUploadStatus({ ok: false, msg: err.message || "Failed to process recorded voice sample" });
+                      } finally {
+                        setUploading(false);
+                        discardRecording();
+                      }
+                    }}
                     className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
                     <CheckCircle2 size={14} />Use Recording
                   </button>
@@ -371,7 +411,7 @@ export function VoiceStudio({ navigate }: Props) {
               >
                 {uploading ? <Loader2 size={20} className="animate-spin" style={{ color: "#15803D" }} /> : <Upload size={20} style={{ color: "#15803D" }} />}
                 <span style={{ fontSize: "12px", fontWeight: 500, color: "#334155" }}>
-                  {uploading ? "Uploading…" : "Upload Voice Sample"}
+                  {uploading ? "Uploading & Training..." : "Upload Voice Sample"}
                 </span>
               </button>
               <button
@@ -392,14 +432,19 @@ export function VoiceStudio({ navigate }: Props) {
                   if (!file) return;
                   setUploading(true);
                   setUploadStatus(null);
-                  // Create custom voice profile with the file name
                   try {
                     const voiceName = file.name.replace(/\.[^/.]+$/, "").replace(/_/g, " ");
-                    const newVoice = await api.createCustomVoice({ name: voiceName, description: "Uploaded voice sample" });
+                    const form = new FormData();
+                    form.append("file", file);
+                    form.append("name", voiceName);
+                    form.append("language", "English");
+                    form.append("gender", "Custom");
+                    form.append("description", "Uploaded voice sample for zero-shot cloning");
+                    const newVoice = await api.cloneVoice(form);
                     setVoices(prev => [newVoice, ...prev]);
-                    setUploadStatus({ ok: true, msg: `Voice "${voiceName}" uploaded and registered` });
+                    setUploadStatus({ ok: true, msg: `Voice "${voiceName}" sample uploaded and cloned successfully!` });
                   } catch (err: any) {
-                    setUploadStatus({ ok: false, msg: err.message || "Upload failed" });
+                    setUploadStatus({ ok: false, msg: err.message || "Voice cloning upload failed" });
                   } finally {
                     setUploading(false);
                     e.target.value = "";

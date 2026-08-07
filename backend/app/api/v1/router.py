@@ -11,6 +11,7 @@ from app.api.v1 import (
     knowledge,
     media,
     narration,
+    notifications,
     podcasts,
     projects,
     stories,
@@ -39,5 +40,4 @@ api_router.include_router(videos.router)
 api_router.include_router(settings.router)
 api_router.include_router(social.router)
 api_router.include_router(templates.router)
-
-
+api_router.include_router(notifications.router)

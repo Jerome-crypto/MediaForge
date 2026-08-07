@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { NavigateFn } from "../App";
 import {
   Mic, Film, Share2, Star, Video, FileText, BookOpen, Newspaper,
@@ -67,9 +67,24 @@ export function CreateProjectWizard({ navigate, params }: Props) {
   const [selectedOutputs, setSelectedOutputs] = useState<string[]>(["podcast", "social"]);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Submit state
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+
+  // Real voices from API
+  const [voiceList, setVoiceList] = useState<any[]>([]);
+  const [voicesLoading, setVoicesLoading] = useState(false);
+
+  // Load voices when step 5 becomes active
+  useEffect(() => {
+    if (step === 5 && voiceList.length === 0) {
+      setVoicesLoading(true);
+      api.listVoices().then(res => {
+        setVoiceList(res.items || []);
+      }).catch(() => {
+        setVoiceList([]);
+      }).finally(() => setVoicesLoading(false));
+    }
+  }, [step]);
 
   const toggleOutput = (id: string) => {
     setSelectedOutputs(prev =>
@@ -352,33 +367,76 @@ export function CreateProjectWizard({ navigate, params }: Props) {
           <div>
             <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Voice Selection</h2>
             <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose the narrator voice for your production.</p>
-            <div className="flex flex-col gap-3">
-              {voiceTones.map((voice) => {
-                const isSelected = selectedVoice === voice.id;
-                const initials = voice.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
-                return (
-                  <button
-                    key={voice.id}
-                    onClick={() => setSelectedVoice(voice.id)}
-                    className="flex items-center gap-4 p-4 rounded-2xl text-left transition-all"
-                    style={{
-                      background: isSelected ? "#F0FDF4" : "white",
-                      border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
-                    }}
-                  >
-                    <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: isSelected ? "#15803D" : "#334155", fontSize: "14px", fontWeight: 700 }}>
-                      {initials}
-                    </div>
-                    <div className="flex-1">
-                      <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{voice.name}</div>
-                      <div style={{ fontSize: "12px", color: "#64748B", marginTop: "2px" }}>{voice.gender} · {voice.lang}</div>
-                      <div style={{ fontSize: "11px", color: "#10B981", marginTop: "2px" }}>{voice.tone}</div>
-                    </div>
-                    {isSelected && <Check size={18} style={{ color: "#15803D" }} />}
-                  </button>
-                );
-              })}
-            </div>
+            {voicesLoading ? (
+              <div className="flex items-center justify-center py-12 gap-3">
+                <Loader2 size={20} className="animate-spin" style={{ color: "#15803D" }} />
+                <span style={{ fontSize: "13px", color: "#64748B" }}>Loading voices…</span>
+              </div>
+            ) : voiceList.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {voiceList.map((voice: any) => {
+                  const isSelected = selectedVoice === voice.id;
+                  const displayName = voice.name || voice.voice_name || "Voice";
+                  const initials = displayName.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
+                  return (
+                    <button
+                      key={voice.id}
+                      onClick={() => setSelectedVoice(voice.id)}
+                      className="flex items-center gap-4 p-4 rounded-2xl text-left transition-all"
+                      style={{
+                        background: isSelected ? "#F0FDF4" : "white",
+                        border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
+                      }}
+                    >
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0"
+                        style={{ background: isSelected ? "#15803D" : "#334155", fontSize: "14px", fontWeight: 700 }}>
+                        {initials}
+                      </div>
+                      <div className="flex-1">
+                        <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{displayName}</div>
+                        <div style={{ fontSize: "12px", color: "#64748B", marginTop: "2px" }}>
+                          {[voice.gender, voice.language].filter(Boolean).join(" · ")}
+                        </div>
+                        {voice.engine && (
+                          <div style={{ fontSize: "11px", color: "#10B981", marginTop: "2px" }}>{voice.engine}</div>
+                        )}
+                      </div>
+                      {isSelected && <Check size={18} style={{ color: "#15803D" }} />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              // Fallback to static voices if API returns nothing
+              <div className="flex flex-col gap-3">
+                {voiceTones.map((voice) => {
+                  const isSelected = selectedVoice === voice.id;
+                  const initials = voice.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
+                  return (
+                    <button
+                      key={voice.id}
+                      onClick={() => setSelectedVoice(voice.id)}
+                      className="flex items-center gap-4 p-4 rounded-2xl text-left transition-all"
+                      style={{
+                        background: isSelected ? "#F0FDF4" : "white",
+                        border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
+                      }}
+                    >
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0"
+                        style={{ background: isSelected ? "#15803D" : "#334155", fontSize: "14px", fontWeight: 700 }}>
+                        {initials}
+                      </div>
+                      <div className="flex-1">
+                        <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{voice.name}</div>
+                        <div style={{ fontSize: "12px", color: "#64748B", marginTop: "2px" }}>{voice.gender} · {voice.lang}</div>
+                        <div style={{ fontSize: "11px", color: "#10B981", marginTop: "2px" }}>{voice.tone}</div>
+                      </div>
+                      {isSelected && <Check size={18} style={{ color: "#15803D" }} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

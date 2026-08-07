@@ -39,3 +39,16 @@ class UserRepository:
         await self._session.flush()
         await self._session.refresh(user)
         return user
+
+    async def update_password(self, user: User, new_password_hash: str) -> None:
+        user.password_hash = new_password_hash
+        await self._session.flush()
+
+    async def update_user(self, user: User, name: str | None = None, email: str | None = None) -> User:
+        if name is not None:
+            user.name = name
+        if email is not None:
+            user.email = email.lower()
+        await self._session.flush()
+        await self._session.refresh(user)
+        return user

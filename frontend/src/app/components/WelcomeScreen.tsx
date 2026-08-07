@@ -21,6 +21,7 @@ interface Props {
 export function WelcomeScreen({ navigate }: Props) {
   const [activeTab, setActiveTab] = useState<"video" | "audio" | "doc" | "image">("video");
   const [activeSegment, setActiveSegment] = useState<"ngo" | "schools" | "creators" | "churches" | "businesses">("ngo");
+  const [legalModal, setLegalModal] = useState<"privacy" | "terms" | null>(null);
 
   const mediaTabs = [
     { id: "video" as const, label: "Video Footage", icon: Video },
@@ -394,18 +395,146 @@ export function WelcomeScreen({ navigate }: Props) {
           <div className="flex items-center gap-2">
             <FolderOpen className="w-4 h-4 text-emerald-600" />
             <span className="font-bold text-white text-sm">MediaForge</span>
-            <span>— Media Production Platform</span>
+            <span>— AI-Powered Media Production Platform</span>
           </div>
 
           <div className="flex items-center gap-4 text-slate-400">
-            <span>FastAPI Backend</span>
+            <button
+              onClick={() => setLegalModal("privacy")}
+              className="hover:text-emerald-400 transition-colors underline underline-offset-2"
+            >
+              Privacy Policy
+            </button>
             <span>•</span>
-            <span>React Frontend</span>
+            <button
+              onClick={() => setLegalModal("terms")}
+              className="hover:text-emerald-400 transition-colors underline underline-offset-2"
+            >
+              Terms of Use
+            </button>
             <span>•</span>
-            <span>Postgres & MinIO Storage</span>
+            <span>© {new Date().getFullYear()} MediaForge. All rights reserved.</span>
           </div>
         </div>
       </footer>
+
+      {/* ── Legal Modals ─────────────────────────────────────────────────── */}
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+              <h2 className="text-white font-semibold text-lg">
+                {legalModal === "privacy" ? "Privacy Policy" : "Terms of Use"}
+              </h2>
+              <button
+                onClick={() => setLegalModal(null)}
+                className="text-slate-400 hover:text-white transition-colors text-xl leading-none"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal body */}
+            <div className="overflow-y-auto px-6 py-5 text-slate-300 text-sm space-y-4 leading-relaxed">
+              {legalModal === "privacy" ? (
+                <>
+                  <p className="text-slate-400 text-xs">Last updated: {new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
+                  <p>MediaForge (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;) is committed to protecting your personal information. This Privacy Policy explains what data we collect, how we use it, and your rights.</p>
+
+                  <h3 className="text-white font-semibold mt-4">1. Information We Collect</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-slate-400">
+                    <li><strong className="text-slate-300">Account data:</strong> Name, email address, and password (stored as a one-way Argon2 hash — we never see your plain password).</li>
+                    <li><strong className="text-slate-300">Media files:</strong> Videos, audio recordings, and documents you upload for processing.</li>
+                    <li><strong className="text-slate-300">Generated content:</strong> Transcripts, AI-generated text, narrations, and social posts produced on your behalf.</li>
+                    <li><strong className="text-slate-300">Usage data:</strong> Log entries and API request metadata used solely for reliability monitoring.</li>
+                    <li><strong className="text-slate-300">OAuth data:</strong> If you sign in with Google, we receive your name and email from Google. We do not store Google OAuth tokens.</li>
+                  </ul>
+
+                  <h3 className="text-white font-semibold mt-4">2. How We Use Your Information</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-slate-400">
+                    <li>To operate and deliver MediaForge services to you.</li>
+                    <li>To process media and generate AI-powered content on your behalf.</li>
+                    <li>To send transactional emails (e.g., password reset) via Gmail SMTP.</li>
+                    <li>To detect and prevent fraud, abuse, or security incidents.</li>
+                    <li>We do <strong className="text-slate-300">not</strong> sell, rent, or share your personal data with third parties for advertising purposes.</li>
+                  </ul>
+
+                  <h3 className="text-white font-semibold mt-4">3. Data Storage &amp; Security</h3>
+                  <p>Your files are stored in isolated, access-controlled object storage. All API communications are encrypted in transit (TLS). Access tokens are short-lived (15 minutes) and refresh tokens expire after 7 days. Revoked tokens are immediately blacklisted so stolen tokens cannot be replayed.</p>
+
+                  <h3 className="text-white font-semibold mt-4">4. Data Retention</h3>
+                  <p>Your data is retained as long as your account is active. You may delete your account and all associated data at any time by contacting us. Media files are purged within 30 days of account deletion.</p>
+
+                  <h3 className="text-white font-semibold mt-4">5. Your Rights</h3>
+                  <p>Depending on your jurisdiction (including GDPR, CCPA), you may have rights to access, correct, export, or erase your personal data. To exercise these rights, contact us at <span className="text-emerald-400">privacy@mediaforge.app</span>.</p>
+
+                  <h3 className="text-white font-semibold mt-4">6. Changes to This Policy</h3>
+                  <p>We may update this policy periodically. Significant changes will be communicated via email or an in-app notice. Continued use of MediaForge after changes constitutes acceptance.</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-slate-400 text-xs">Last updated: {new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
+                  <p>By using MediaForge you agree to these Terms of Use. Please read them carefully.</p>
+
+                  <h3 className="text-white font-semibold mt-4">1. Acceptance of Terms</h3>
+                  <p>These Terms constitute a legally binding agreement between you and MediaForge. If you do not agree, do not use the platform.</p>
+
+                  <h3 className="text-white font-semibold mt-4">2. Permitted Use</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-slate-400">
+                    <li>You must be at least 13 years old to use MediaForge.</li>
+                    <li>You may use MediaForge only for lawful purposes and in accordance with these Terms.</li>
+                    <li>You are responsible for all content you upload and generate through the platform.</li>
+                  </ul>
+
+                  <h3 className="text-white font-semibold mt-4">3. Prohibited Activities</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-slate-400">
+                    <li>Uploading content that infringes intellectual property rights.</li>
+                    <li>Using the platform to generate illegal, harmful, or deceptive content.</li>
+                    <li>Attempting to circumvent security controls, rate limits, or authentication mechanisms.</li>
+                    <li>Using automated scripts to scrape, abuse, or overload the API (DDoS).</li>
+                    <li>Impersonating other persons or entities.</li>
+                  </ul>
+
+                  <h3 className="text-white font-semibold mt-4">4. Intellectual Property</h3>
+                  <p>You retain ownership of all media files you upload. AI-generated content produced using your inputs is yours to use. MediaForge retains no license to your content beyond what is necessary to deliver the service.</p>
+
+                  <h3 className="text-white font-semibold mt-4">5. Disclaimer of Warranties</h3>
+                  <p>MediaForge is provided &quot;as is&quot; without warranties of any kind. We do not guarantee uninterrupted service, error-free AI outputs, or suitability for any particular purpose.</p>
+
+                  <h3 className="text-white font-semibold mt-4">6. Limitation of Liability</h3>
+                  <p>To the maximum extent permitted by law, MediaForge shall not be liable for any indirect, incidental, or consequential damages arising from your use of the platform.</p>
+
+                  <h3 className="text-white font-semibold mt-4">7. Termination</h3>
+                  <p>We reserve the right to suspend or terminate accounts that violate these Terms, with or without prior notice. You may close your account at any time.</p>
+
+                  <h3 className="text-white font-semibold mt-4">8. Governing Law</h3>
+                  <p>These Terms shall be governed by applicable law. Disputes shall be resolved through binding arbitration or in the courts of competent jurisdiction.</p>
+
+                  <h3 className="text-white font-semibold mt-4">9. Contact</h3>
+                  <p>For questions about these Terms, contact us at <span className="text-emerald-400">legal@mediaforge.app</span>.</p>
+                </>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-800">
+              <button
+                onClick={() => setLegalModal(null)}
+                className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors"
+              >
+                I Understand
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

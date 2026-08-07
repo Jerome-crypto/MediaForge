@@ -1,14 +1,17 @@
 import { ReactNode } from "react";
 import {
-  Home, FolderOpen, Plus, LayoutTemplate, User,
+  Home, FolderOpen, Plus, LayoutTemplate, User as UserIcon,
   Mic, Bell, LogOut, Settings, Cpu
 } from "lucide-react";
 import { NavigateFn } from "../App";
+import type { User } from "../../lib/types";
 
 interface LayoutProps {
   children: ReactNode;
   navigate: NavigateFn;
   activeTab: string;
+  user?: User | null;
+  onLogout?: () => void;
 }
 
 const bottomItems = [
@@ -16,7 +19,7 @@ const bottomItems = [
   { id: "library", label: "Projects", icon: FolderOpen },
   { id: "create", label: "Create", icon: Plus, emphasis: true },
   { id: "templates", label: "Templates", icon: LayoutTemplate },
-  { id: "profile", label: "Profile", icon: User },
+  { id: "profile", label: "Profile", icon: UserIcon },
 ];
 
 const sidebarItems = [
@@ -26,10 +29,13 @@ const sidebarItems = [
   { id: "voices", label: "Voice Studio", icon: Mic },
   { id: "ai-settings", label: "AI Settings", icon: Cpu },
   { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "profile", label: "Profile", icon: User },
+  { id: "profile", label: "Profile", icon: UserIcon },
 ];
 
-export function Layout({ children, navigate, activeTab }: LayoutProps) {
+export function Layout({ children, navigate, activeTab, user, onLogout }: LayoutProps) {
+  const displayName = user?.name || "Guest User";
+  const initials = displayName.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
+
   return (
     <div className="size-full flex bg-background" style={{ fontFamily: "'Inter', sans-serif" }}>
       {/* Desktop Sidebar */}
@@ -82,16 +88,18 @@ export function Layout({ children, navigate, activeTab }: LayoutProps) {
 
         <div className="p-4 border-t border-border">
           <div className="flex items-center gap-3 px-3 py-2">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold" style={{ background: "#15803D" }}>
-              JM
+            <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-semibold shrink-0" style={{ background: "#15803D" }}>
+              {initials}
             </div>
             <div className="flex-1 min-w-0">
-              <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }}>Jerome Mwangi</div>
-              <div style={{ fontSize: "11px", color: "#64748B" }}>NGO Account</div>
+              <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }} className="truncate">{displayName}</div>
+              <div style={{ fontSize: "11px", color: "#64748B" }} className="truncate">{user?.email || "MediaForge Account"}</div>
             </div>
-            <button className="p-1 rounded hover:bg-muted transition-colors">
-              <LogOut size={14} style={{ color: "#64748B" }} />
-            </button>
+            {onLogout && (
+              <button onClick={onLogout} className="p-1 rounded hover:bg-muted transition-colors text-slate-400 hover:text-slate-600" title="Sign Out">
+                <LogOut size={14} />
+              </button>
+            )}
           </div>
         </div>
       </aside>

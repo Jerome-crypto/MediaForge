@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { NavigateFn } from "../App";
 import type { User } from "../../lib/types";
 import {
   User as UserIcon, Building2, Globe, Moon, Sun, LogOut,
-  ChevronRight, Shield, HardDrive, Bell, Edit2, X, Check, Loader2
+  ChevronRight, Shield, HardDrive, Bell, Edit2, X, Check, Loader2, AlertCircle
 } from "lucide-react";
 import { api } from "../../lib/api";
 
@@ -14,31 +14,57 @@ interface Props {
 }
 
 export function ProfileScreen({ navigate, user, onLogout }: Props) {
-  const [darkMode, setDarkMode] = useState(false);
-  const [lang, setLang] = useState("English");
-  const storageUsed = 4.2;
+  const [darkMode, setDarkMode] = useState(() => {
+    return localStorage.getItem("mediaforge_dark") === "true";
+  });
+  const [lang, setLang] = useState(localStorage.getItem("mediaforge_lang") || "English");
+
+  // Storage stats
+  const [storageUsed, setStorageUsed] = useState(0);
   const storageTotal = 10;
-  const storagePct = (storageUsed / storageTotal) * 100;
+  const storagePct = Math.min(100, (storageUsed / storageTotal) * 100);
 
   // Edit profile modal
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [editName, setEditName] = useState(user?.name || "");
   const [editEmail, setEditEmail] = useState(user?.email || "");
   const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState("");
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const displayName = user?.name || "Guest User";
   const displayEmail = user?.email || "";
   const initials = displayName.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
 
+  // Apply dark mode to document root
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("mediaforge_dark", String(darkMode));
+  }, [darkMode]);
+
+  // Persist language preference
+  useEffect(() => {
+    localStorage.setItem("mediaforge_lang", lang);
+  }, [lang]);
+
+  // Load real storage stats
+  useEffect(() => {
+    api.getUserStorageStats().then((stats) => {
+      setStorageUsed(stats.used_gb);
+    }).catch(() => {});
+  }, []);
+
   const handleSaveProfile = async () => {
     setSaving(true);
-    setSaveMsg("");
-    // Simulate save – in full implementation, call PATCH /auth/me
-    await new Promise(r => setTimeout(r, 600));
-    setSaving(false);
-    setSaveMsg("Profile updated successfully!");
-    setTimeout(() => { setShowEditProfile(false); setSaveMsg(""); }, 1200);
+    setSaveMsg(null);
+    try {
+      await api.updateProfile(editName.trim(), editEmail.trim());
+      setSaveMsg({ ok: true, text: "Profile updated successfully!" });
+      setTimeout(() => { setShowEditProfile(false); setSaveMsg(null); }, 1200);
+    } catch (err: any) {
+      setSaveMsg({ ok: false, text: err.message || "Failed to save profile." });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -60,6 +86,7 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
                 <input
                   value={editName}
                   onChange={e => setEditName(e.target.value)}
+                  placeholder="Your full name"
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
@@ -69,12 +96,14 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
                   value={editEmail}
                   onChange={e => setEditEmail(e.target.value)}
                   type="email"
+                  placeholder="your@email.com"
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               {saveMsg && (
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">
-                  <Check size={13} />{saveMsg}
+                <div className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-medium border ${saveMsg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-red-50 border-red-200 text-red-700"}`}>
+                  {saveMsg.ok ? <Check size={13} /> : <AlertCircle size={13} />}
+                  {saveMsg.text}
                 </div>
               )}
               <div className="flex gap-2 pt-1">
@@ -82,7 +111,7 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
                   className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50">
                   Cancel
                 </button>
-                <button onClick={handleSaveProfile} disabled={saving}
+                <button onClick={handleSaveProfile} disabled={saving || (!editName.trim() && !editEmail.trim())}
                   className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2">
                   {saving ? <><Loader2 size={14} className="animate-spin" />Saving…</> : "Save Changes"}
                 </button>
@@ -112,7 +141,7 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
               </span>
             </div>
           </div>
-          <button onClick={() => setShowEditProfile(true)}
+          <button onClick={() => { setEditName(user?.name || ""); setEditEmail(user?.email || ""); setShowEditProfile(true); }}
             className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-500 shrink-0">
             <Edit2 size={15} />
           </button>
@@ -126,15 +155,17 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
           <div className="flex items-center gap-2 mb-3">
             <HardDrive size={16} style={{ color: "#64748B" }} />
             <span style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>Storage</span>
-            <span className="ml-auto" style={{ fontSize: "12px", color: "#64748B" }}>{storageUsed} GB / {storageTotal} GB</span>
+            <span className="ml-auto" style={{ fontSize: "12px", color: "#64748B" }}>
+              {storageUsed.toFixed(2)} GB / {storageTotal} GB
+            </span>
           </div>
           <div className="w-full h-2.5 rounded-full" style={{ background: "#F1F5F9" }}>
             <div className="h-2.5 rounded-full transition-all"
               style={{ width: `${storagePct}%`, background: storagePct > 80 ? "#EF4444" : "#15803D" }} />
           </div>
           <div className="flex justify-between mt-2">
-            <span style={{ fontSize: "11px", color: "#94A3B8" }}>{storageUsed} GB used</span>
-            <span style={{ fontSize: "11px", color: "#94A3B8" }}>{(storageTotal - storageUsed).toFixed(1)} GB free</span>
+            <span style={{ fontSize: "11px", color: "#94A3B8" }}>{storageUsed.toFixed(2)} GB used</span>
+            <span style={{ fontSize: "11px", color: "#94A3B8" }}>{(storageTotal - storageUsed).toFixed(2)} GB free</span>
           </div>
         </div>
 
@@ -164,7 +195,7 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
           <div style={{ fontSize: "11px", fontWeight: 600, color: "#94A3B8", marginBottom: "8px", letterSpacing: "0.05em" }}>ACCOUNT</div>
           <div className="rounded-2xl overflow-hidden" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
             {[
-              { icon: UserIcon, label: "Edit Profile", sub: displayName, action: () => setShowEditProfile(true) },
+              { icon: UserIcon, label: "Edit Profile", sub: displayName, action: () => { setEditName(user?.name || ""); setEditEmail(user?.email || ""); setShowEditProfile(true); } },
               { icon: Shield, label: "Security", sub: "Password & 2FA", action: () => {} },
               { icon: Bell, label: "Notifications", sub: "All alerts enabled", action: () => navigate("notifications") },
             ].map((item, i) => {

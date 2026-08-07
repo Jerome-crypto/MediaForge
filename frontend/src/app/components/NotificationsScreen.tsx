@@ -26,20 +26,20 @@ export function NotificationsScreen({ navigate }: Props) {
   const loadNotifications = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     try {
-      const res = await api.listProjects(15);
-      const dynamicNotes: Notification[] = res.items.map((p, i) => ({
-        id: p.id,
-        type: p.status === "active" ? "success" : "info",
-        icon: p.status === "active" ? CheckCircle2 : Folder,
-        color: p.status === "active" ? "#22C55E" : "#0EA5E9",
-        bg: p.status === "active" ? "#F0FDF4" : "#EFF6FF",
-        title: p.status === "active" ? "Project Ready" : "Project Created",
-        body: `"${p.title}" — ${p.status === "active" ? "Content intelligence & output generation ready." : "Project saved to your library."}`,
-        time: formatProjectDate(p.created_at),
-        read: i > 2,
+      const res = await api.listNotifications();
+      const dynamicNotes: Notification[] = (res.items || []).map((n: any) => ({
+        id: n.id,
+        type: n.type || "info",
+        icon: n.type === "project" ? Folder : n.type === "social" ? Share2 : n.type === "ai" ? Cpu : Bell,
+        color: n.type === "project" ? "#22C55E" : n.type === "social" ? "#D97706" : n.type === "ai" ? "#8B5CF6" : "#0EA5E9",
+        bg: n.type === "project" ? "#F0FDF4" : n.type === "social" ? "#FFFBEB" : n.type === "ai" ? "#F5F3FF" : "#EFF6FF",
+        title: n.title,
+        body: n.body,
+        time: n.timestamp ? formatProjectDate(n.timestamp) : "Recent",
+        read: n.read ?? false,
       }));
 
-      // Prepend system notifications
+      // Always prepend system notifications
       const systemNotes: Notification[] = [
         {
           id: "sys-ai",
@@ -62,7 +62,6 @@ export function NotificationsScreen({ navigate }: Props) {
           body: "Connect your social handles to publish content directly from MediaForge.",
           time: "Today",
           read: false,
-          action: () => {},
         },
       ];
 

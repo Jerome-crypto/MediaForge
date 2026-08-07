@@ -130,10 +130,36 @@ export function PublishPostModal({ projectId, postText, contentId, mediaUrl, onC
   };
 
   const handleOAuthLogin = async (plat: string) => {
+    setError("");
     try {
       const res = await api.getSocialOAuthUrl(plat);
       if (res.url) {
-        window.open(res.url, "_blank", "width=600,height=700");
+        const popup = window.open(res.url, `${plat}-oauth`, "width=600,height=700,left=100,top=100");
+
+        // Listen for postMessage from the SocialCallbackScreen popup
+        const messageHandler = (event: MessageEvent) => {
+          if (event.data?.type === "SOCIAL_CONNECTED") {
+            // Refresh accounts list after successful OAuth
+            api.listSocialAccounts().then(r => {
+              setAccounts(r.items || []);
+            }).catch(() => {});
+            window.removeEventListener("message", messageHandler);
+            if (popup && !popup.closed) popup.close();
+          }
+        };
+        window.addEventListener("message", messageHandler);
+
+        // Poll in case postMessage fails (popup closed without message)
+        const pollInterval = setInterval(() => {
+          if (popup?.closed) {
+            clearInterval(pollInterval);
+            window.removeEventListener("message", messageHandler);
+            // Refresh accounts silently
+            api.listSocialAccounts().then(r => {
+              setAccounts(r.items || []);
+            }).catch(() => {});
+          }
+        }, 1000);
       }
     } catch {
       setError(`Failed to initiate ${plat} OAuth login.`);

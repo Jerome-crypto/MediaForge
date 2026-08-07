@@ -119,6 +119,23 @@ class AssetService:
             total=len(items),
         )
 
+    async def delete_asset(self, owner_id: uuid.UUID, asset_id: uuid.UUID) -> None:
+        asset = await self._assets.get_by_id_for_owner(asset_id, owner_id)
+        if asset is None:
+            raise NotFoundError("asset not found")
+        await self._assets.delete(asset)
+
+    async def get_user_storage_stats(self, owner_id: uuid.UUID) -> dict[str, Any]:
+        stats = await self._assets.get_user_storage_stats(owner_id)
+        used_bytes = stats["used_bytes"]
+        used_gb = round(used_bytes / (1024 ** 3), 3)
+        return {
+            "used_bytes": used_bytes,
+            "used_gb": used_gb,
+            "total_gb": 10.0,
+            "file_count": stats["file_count"],
+        }
+
     def _to_response(self, asset: Asset) -> AssetResponse:
         return AssetResponse(
             id=asset.id,

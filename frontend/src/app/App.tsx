@@ -12,6 +12,8 @@ import { TemplateLibrary } from "./components/TemplateLibrary";
 import { NotificationsScreen } from "./components/NotificationsScreen";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { AISettingsScreen } from "./components/AISettingsScreen";
+import { ResetPasswordScreen } from "./components/ResetPasswordScreen";
+import { SocialCallbackScreen } from "./components/SocialCallbackScreen";
 import { api } from "../lib/api";
 import { clearTokens, getAccessToken } from "../lib/auth";
 import type { User } from "../lib/types";
@@ -19,7 +21,8 @@ import type { User } from "../lib/types";
 export type Screen =
   | "welcome" | "signin" | "signup"
   | "dashboard" | "create" | "generating" | "workspace"
-  | "library" | "voices" | "templates" | "notifications" | "profile" | "ai-settings";
+  | "library" | "voices" | "templates" | "notifications" | "profile" | "ai-settings"
+  | "reset-password" | "social-callback";
 
 export type NavigateFn = (screen: Screen, params?: any) => void;
 
@@ -39,9 +42,29 @@ function getActiveTab(screen: Screen): string {
   return "dashboard";
 }
 
+function detectInitialScreen(): { screen: Screen; params: any } {
+  const path = window.location.pathname;
+  const search = new URLSearchParams(window.location.search);
+
+  if (path.includes("reset-password") || search.get("token")) {
+    return { screen: "reset-password", params: { token: search.get("token") } };
+  }
+  if (path.includes("social-callback")) {
+    return {
+      screen: "social-callback",
+      params: {
+        platform: search.get("platform"),
+        code: search.get("code"),
+      },
+    };
+  }
+  return { screen: "welcome", params: null };
+}
+
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("welcome");
-  const [params, setParams] = useState<any>(null);
+  const initial = detectInitialScreen();
+  const [screen, setScreen] = useState<Screen>(initial.screen);
+  const [params, setParams] = useState<any>(initial.params);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -54,7 +77,8 @@ export default function App() {
     api.getMe()
       .then((me) => {
         setUser(me);
-        if (authScreens.includes(screen) || screen === "welcome" || screen === "signin" || screen === "signup") {
+        // Only redirect to dashboard if on an auth-only screen
+        if (screen === "welcome" || screen === "signin" || screen === "signup") {
           setScreen("dashboard");
         }
       })
@@ -82,12 +106,13 @@ export default function App() {
     setParams(null);
   };
 
-  const handleLogout = () => {
-    clearTokens();
+  const handleLogout = async () => {
+    await api.logout(); // blacklists the JWT server-side
     setUser(null);
     setScreen("welcome");
     setParams(null);
   };
+
 
   if (!authReady && getAccessToken()) {
     return (
@@ -97,12 +122,15 @@ export default function App() {
     );
   }
 
+  // Screens that bypass the layout wrapper (fullscreen)
   if (screen === "welcome") return <WelcomeScreen navigate={navigate} />;
   if (screen === "signin") return <AuthScreens mode="signin" navigate={navigate} onAuthSuccess={handleAuthSuccess} />;
   if (screen === "signup") return <AuthScreens mode="signup" navigate={navigate} onAuthSuccess={handleAuthSuccess} />;
+  if (screen === "reset-password") return <ResetPasswordScreen navigate={navigate} params={params} />;
+  if (screen === "social-callback") return <SocialCallbackScreen navigate={navigate} params={params} />;
 
   return (
-    <Layout navigate={navigate} activeTab={getActiveTab(screen)}>
+    <Layout navigate={navigate} activeTab={getActiveTab(screen)} user={user} onLogout={handleLogout}>
       {screen === "dashboard"     && <Dashboard navigate={navigate} user={user} />}
       {screen === "create"        && <CreateProjectWizard navigate={navigate} params={params} />}
       {screen === "generating"    && <GenerationScreen navigate={navigate} params={params} />}

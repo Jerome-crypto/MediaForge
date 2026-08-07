@@ -82,6 +82,21 @@ class SocialRepository:
         await self._session.refresh(pub)
         return pub
 
+    async def get_publication_by_id(self, publication_id: uuid.UUID) -> SocialPublication | None:
+        stmt = select(SocialPublication).where(SocialPublication.id == publication_id)
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_publication_by_id_for_user(self, publication_id: uuid.UUID, user_id: uuid.UUID) -> SocialPublication | None:
+        from app.models.project import Project
+        stmt = (
+            select(SocialPublication)
+            .join(Project, SocialPublication.project_id == Project.id)
+            .where(SocialPublication.id == publication_id, Project.owner_id == user_id)
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_publications_for_project(self, project_id: uuid.UUID) -> list[SocialPublication]:
         stmt = (
             select(SocialPublication)

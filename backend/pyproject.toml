@@ -34,6 +34,7 @@ dependencies = [
   "ollama>=0.3.0",
   # Speech
   "faster-whisper>=1.0.3",
+  "edge-tts>=6.1.12",
   # Vision
   "opencv-python-headless>=4.10.0",
   "pytesseract>=0.3.13",

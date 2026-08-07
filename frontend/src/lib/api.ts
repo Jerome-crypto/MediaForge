@@ -71,8 +71,62 @@ export const api = {
     });
   },
 
+  googleLogin(idToken: string): Promise<TokenResponse> {
+    return request<TokenResponse>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ id_token: idToken }),
+    }).then((data) => {
+      setAccessToken(data.access_token);
+      return data;
+    });
+  },
+
+  forgotPassword(email: string): Promise<{ message: string }> {
+    return request("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+    return request("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  },
+
   getMe(): Promise<User> {
     return request<User>("/auth/me");
+  },
+
+  /** Blacklist the current access token server-side, then clear local storage. */
+  async logout(): Promise<void> {
+    try {
+      await request<void>("/auth/logout", { method: "POST" });
+    } catch {
+      // Proceed with local clear even if server call fails
+    }
+    clearTokens();
+  },
+
+  updateProfile(name: string, email: string): Promise<User> {
+    return request<User>("/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify({ name: name || null, email: email || null }),
+    });
+  },
+
+  getUserStorageStats(): Promise<{ used_bytes: number; used_gb: number; total_gb: number; file_count: number }> {
+    return request<{ used_bytes: number; used_gb: number; total_gb: number; file_count: number }>("/assets/stats")
+      .catch(() => ({ used_bytes: 0, used_gb: 0, total_gb: 10, file_count: 0 }));
+  },
+
+  deleteAsset(assetId: string): Promise<void> {
+    return request(`/assets/${assetId}`, { method: "DELETE" });
+  },
+
+  listNotifications(): Promise<{ items: any[]; total: number }> {
+    return request("/notifications");
   },
 
   listProjects(limit = 50, offset = 0): Promise<ProjectList> {
@@ -160,6 +214,28 @@ export const api = {
 
   getGeneratedContent(contentId: string): Promise<any> {
     return request(`/content/${contentId}`);
+  },
+
+  deleteContent(contentId: string): Promise<void> {
+    return request(`/content/${contentId}`, { method: "DELETE" });
+  },
+
+  regenerateContent(contentId: string, promptOverride?: string): Promise<any> {
+    return request("/content/regenerate", {
+      method: "POST",
+      body: JSON.stringify({ content_id: contentId, prompt_override: promptOverride || null }),
+    });
+  },
+
+  generateStory(projectId: string, prompt?: string): Promise<any> {
+    return request("/stories/generate", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId, prompt: prompt || null }),
+    });
+  },
+
+  listProjectStories(projectId: string): Promise<{ items: any[]; total: number }> {
+    return request(`/stories/project/${projectId}`);
   },
 
   updateProject(projectId: string, data: { title?: string; description?: string; status?: string }): Promise<import("./types").Project> {
@@ -270,6 +346,13 @@ export const api = {
     });
   },
 
+  cloneVoice(formData: FormData): Promise<any> {
+    return request("/voices/clone", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
   listProjectPodcasts(projectId: string): Promise<{ items: any[]; total: number }> {
     return request(`/podcasts/project/${projectId}`);
   },
@@ -342,8 +425,53 @@ export const api = {
     return request("/social/queue");
   },
 
+  retryPublication(publicationId: string): Promise<import("./types").SocialPublication> {
+    return request(`/social/publications/${publicationId}/retry`, { method: "POST" });
+  },
+
+  deletePublication(publicationId: string): Promise<void> {
+    return request(`/social/publications/${publicationId}`, { method: "DELETE" });
+  },
+
+  listVideoEditPresets(): Promise<{ items: Array<{ id: string; name: string; description: string; target_aspect_ratio: string; remove_silence: boolean; color_grade: string }>; total: number }> {
+    return request("/videos/ai-edit/presets");
+  },
+
+  startAIEdit(payload: {
+    asset_id: string;
+    preset_name?: string;
+    target_aspect_ratio?: string;
+    remove_silence?: boolean;
+    color_grade?: string;
+  }): Promise<{ job_id: string; status: string; progress: number; message: string }> {
+    return request("/videos/ai-edit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAIEditJob(jobId: string): Promise<{
+    job_id: string;
+    asset_id: string;
+    status: string;
+    progress: number;
+    message: string;
+    output_asset_id?: string;
+    output_download_url?: string;
+    error_detail?: string;
+  }> {
+    return request(`/videos/ai-edit/${jobId}`);
+  },
+
   getSocialOAuthUrl(platform: string): Promise<{ url: string; platform: string; client_id: string; redirect_uri: string }> {
     return request(`/social/oauth/${platform.toLowerCase()}/authorize`);
+  },
+
+  completeSocialOAuthCallback(platform: string, code: string, handle?: string): Promise<import("./types").SocialAccount> {
+    return request("/social/oauth/callback", {
+      method: "POST",
+      body: JSON.stringify({ platform, code, handle: handle || null }),
+    });
   },
 
   previewVoice(voiceId: string): Promise<{ voice: any; preview_url: string; duration_seconds: number }> {

@@ -39,19 +39,14 @@ export function Dashboard({ navigate, user }: Props) {
     let cancelled = false;
     (async () => {
       try {
-        const data = await api.listProjects(8);
-        if (cancelled) return;
-        setProjects(data.items);
-        let bytes = 0;
-        for (const project of data.items.slice(0, 5)) {
-          try {
-            const assets = await api.listProjectAssets(project.id);
-            bytes += assets.items.reduce((sum, a) => sum + a.size, 0);
-          } catch {
-            /* skip asset errors */
-          }
+        const [projRes, statsRes] = await Promise.all([
+          api.listProjects(8).catch(() => ({ items: [], total: 0 })),
+          api.getUserStorageStats().catch(() => ({ used_bytes: 0, used_gb: 0, total_gb: 10, file_count: 0 })),
+        ]);
+        if (!cancelled) {
+          setProjects(projRes.items);
+          setTotalStorage(statsRes.used_bytes);
         }
-        if (!cancelled) setTotalStorage(bytes);
       } catch {
         if (!cancelled) setProjects([]);
       } finally {

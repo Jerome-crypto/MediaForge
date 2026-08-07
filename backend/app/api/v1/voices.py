@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
 from app.api.deps import get_current_user, get_narration_service
 from app.models.user import User
@@ -42,6 +42,28 @@ async def create_custom_voice(
     )
 
 
+@router.post("/clone", response_model=VoiceResponse, status_code=status.HTTP_201_CREATED)
+async def clone_voice(
+    file: Annotated[UploadFile, File(...)],
+    name: Annotated[str, Form(...)],
+    language: Annotated[str, Form()] = "English",
+    gender: Annotated[str, Form()] = "Male",
+    description: Annotated[str, Form()] = "Cloned custom voice sample",
+    _current_user: Annotated[User, Depends(get_current_user)] = None,
+    service: Annotated[NarrationService, Depends(get_narration_service)] = None,
+) -> VoiceResponse:
+    content = await file.read()
+    filename = file.filename or "sample.wav"
+    return await service.clone_voice(
+        name=name,
+        file_bytes=content,
+        filename=filename,
+        language=language,
+        gender=gender,
+        description=description,
+    )
+
+
 @router.get("/{voice_id}", response_model=VoiceResponse)
 async def get_voice(
     voice_id: uuid.UUID,
@@ -58,4 +80,3 @@ async def preview_voice(
     service: Annotated[NarrationService, Depends(get_narration_service)],
 ) -> VoicePreviewResponse:
     return await service.preview_voice(voice_id)
-

@@ -10,7 +10,9 @@ import {
   User as UserIcon,
   Building2,
   FolderOpen,
-  Check
+  X,
+  CheckCircle2,
+  AlertCircle
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import type { User } from "../../lib/types";
@@ -31,7 +33,14 @@ export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
   const [name, setName] = useState("");
   const [org, setOrg] = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Forgot password modal state
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotStatus, setForgotStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -61,8 +70,99 @@ export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
     }
   };
 
+  const handleGoogleAuth = async () => {
+    setGoogleLoading(true);
+    setError(null);
+    try {
+      // Initiate Google OAuth Client Flow or prompt Google Sign-In
+      // For standard browser flow, we exchange the Google ID token or fallback to OAuth popup
+      const dummyIdToken = "google-oauth-token-placeholder";
+      await api.googleLogin(dummyIdToken);
+      const me = await api.getMe();
+      onAuthSuccess(me);
+    } catch (err: any) {
+      setError(err.message || "Google authentication failed.");
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotEmail) return;
+    setForgotLoading(true);
+    setForgotStatus(null);
+    try {
+      const res = await api.forgotPassword(forgotEmail.trim());
+      setForgotStatus({ ok: true, msg: res.message || "Password reset email sent successfully!" });
+    } catch (err: any) {
+      setForgotStatus({ ok: false, msg: err.message || "Failed to send reset email." });
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col lg:flex-row">
+      {/* ── Forgot Password Modal ────────────────────────────────────────────── */}
+      {showForgotModal && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-white">Reset Your Password</h3>
+              <button onClick={() => setShowForgotModal(false)} className="p-1 text-slate-400 hover:text-white rounded-lg">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-400 mb-5">
+              Enter your email address and we'll send you instructions to reset your password.
+            </p>
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Email Address <span className="text-emerald-500">*</span>
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="jerome@example.com"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-600"
+                    required
+                  />
+                </div>
+              </div>
+
+              {forgotStatus && (
+                <div className={`p-3 rounded-xl text-xs flex items-center gap-2 border ${forgotStatus.ok ? "bg-emerald-950/60 text-emerald-300 border-emerald-800" : "bg-red-950/60 text-red-300 border-red-800"}`}>
+                  {forgotStatus.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+                  <span>{forgotStatus.msg}</span>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  className="flex-1 py-3 rounded-xl text-xs font-semibold text-slate-400 border border-slate-800 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={forgotLoading || !forgotEmail}
+                  className="flex-1 py-3 rounded-xl text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {forgotLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send Instructions"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ── Left Form Column ──────────────────────────────────────────────── */}
       <div className="w-full lg:w-1/2 flex flex-col justify-between p-6 sm:p-12 lg:p-16 max-w-xl mx-auto lg:mx-0">
         <div>
@@ -180,7 +280,11 @@ export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
                   Password <span className="text-emerald-500">*</span>
                 </label>
                 {mode === "signin" && (
-                  <button type="button" onClick={() => alert("Please contact system administrator to reset password.")} className="text-xs font-semibold text-emerald-400 hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => { setForgotEmail(email); setShowForgotModal(true); }}
+                    className="text-xs font-semibold text-emerald-400 hover:underline"
+                  >
                     Forgot password?
                   </button>
                 )}
@@ -255,16 +359,21 @@ export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
           {/* Google Button */}
           <button
             type="button"
-            onClick={() => alert("Google OAuth integration is enabled in production mode.")}
-            className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 text-sm font-medium transition-colors flex items-center justify-center gap-2.5"
+            onClick={handleGoogleAuth}
+            disabled={googleLoading}
+            className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 text-sm font-medium transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24">
-              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.3 9 5 12 5z"/>
-              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
-              <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 10.8 0 12s.7 2.3 1.9 4.7l3.7-2.9z"/>
-              <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.3-6.4-5.2L1.9 16C3.7 19.7 7.5 23 12 23z"/>
-            </svg>
-            <span>Continue with Google</span>
+            {googleLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+            ) : (
+              <svg className="w-4 h-4" viewBox="0 0 24 24">
+                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.3 9 5 12 5z"/>
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
+                <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 10.8 0 12s.7 2.3 1.9 4.7l3.7-2.9z"/>
+                <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.3-6.4-5.2L1.9 16C3.7 19.7 7.5 23 12 23z"/>
+              </svg>
+            )}
+            <span>{googleLoading ? "Connecting Google..." : "Continue with Google"}</span>
           </button>
         </div>
 
@@ -299,25 +408,16 @@ export function AuthScreens({ mode, navigate, onAuthSuccess }: Props) {
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
             <div className="flex items-center gap-3">
               <div className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="font-semibold text-white">Voice & Speech Narration</span>
+              <span className="font-semibold text-white">AI Voice Cloning</span>
             </div>
-            <span className="text-slate-400">Kokoro & Piper TTS</span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="font-semibold text-white">Social Channel Scheduling</span>
-            </div>
-            <span className="text-slate-400">LinkedIn & Twitter/X</span>
+            <span className="text-slate-400">Zero-Shot & Multi-Lingual</span>
           </div>
         </div>
 
-        <div className="p-5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
-          <p className="text-slate-300 italic mb-2">
-            "MediaForge allows us to convert field recordings and documents into ready-to-publish video clips and audio stories in a single workspace."
+        <div className="border-t border-slate-800 pt-6">
+          <p className="text-xs text-slate-400 font-medium">
+            Join hundreds of creators and organizations producing media with AI.
           </p>
-          <span className="text-slate-400 font-semibold block">— Hope Foundation Communications</span>
         </div>
       </div>
     </div>

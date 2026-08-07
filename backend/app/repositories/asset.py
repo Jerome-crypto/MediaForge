@@ -78,3 +78,22 @@ class AssetRepository:
         await self._session.flush()
         await self._session.refresh(asset)
         return asset
+
+    async def delete(self, asset: Asset) -> None:
+        await self._session.delete(asset)
+        await self._session.flush()
+
+    async def get_user_storage_stats(self, owner_id: uuid.UUID) -> dict[str, int]:
+        from app.models.project import Project
+
+        stmt = (
+            select(
+                func.coalesce(func.sum(Asset.size), 0).label("total_bytes"),
+                func.count(Asset.id).label("total_files"),
+            )
+            .select_from(Asset)
+            .join(Project, Asset.project_id == Project.id)
+            .where(Project.owner_id == owner_id)
+        )
+        row = (await self._session.execute(stmt)).one()
+        return {"used_bytes": int(row.total_bytes), "file_count": int(row.total_files)}

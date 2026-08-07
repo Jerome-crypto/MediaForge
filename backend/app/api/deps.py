@@ -273,6 +273,15 @@ async def get_current_user(
             detail={"code": "unauthorized", "message": "invalid token"},
         ) from exc
 
+    # Reject tokens that have been explicitly revoked (post-logout blacklist)
+    from app.core.token_blacklist import is_blacklisted
+    jti = payload.get("jti", "")
+    if jti and is_blacklisted(jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "token_revoked", "message": "token has been revoked"},
+        )
+
     user = await UserRepository(session).get_by_id(user_id)
     if user is None:
         raise HTTPException(

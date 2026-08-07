@@ -33,6 +33,14 @@ async def list_project_assets(
     return await asset_service.list_project_assets(current_user.id, project_id)
 
 
+@router.get("/stats")
+async def get_storage_stats(
+    current_user: Annotated[User, Depends(get_current_user)],
+    asset_service: Annotated[AssetService, Depends(get_asset_service)],
+) -> dict:
+    return await asset_service.get_user_storage_stats(current_user.id)
+
+
 @router.get("/{asset_id}", response_model=AssetResponse)
 async def get_asset(
     asset_id: uuid.UUID,
@@ -40,3 +48,12 @@ async def get_asset(
     asset_service: Annotated[AssetService, Depends(get_asset_service)],
 ) -> AssetResponse:
     return await asset_service.get_asset(current_user.id, asset_id)
+
+
+@router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_asset(
+    asset_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    asset_service: Annotated[AssetService, Depends(get_asset_service)],
+) -> None:
+    await asset_service.delete_asset(current_user.id, asset_id)

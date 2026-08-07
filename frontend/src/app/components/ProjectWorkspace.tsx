@@ -3,10 +3,12 @@ import { NavigateFn } from "../App";
 import {
   Download, Share2, Copy, Check, Play, Pause,
   ChevronLeft, FileText, Video, Mic, Image, Package, ArrowDownToLine,
-  Loader2, AlertCircle, RefreshCw, Send
+  Loader2, AlertCircle, RefreshCw, Send, Scissors
 } from "lucide-react";
 import { api } from "../../lib/api";
 import type { Asset, Project } from "../../lib/types";
+import { ClipTrimmer } from "./ClipTrimmer";
+import { VideoEditModal } from "./VideoEditModal";
 import { PublishPostModal } from "./PublishPostModal";
 
 interface Props { navigate: NavigateFn; params?: any; }
@@ -60,6 +62,8 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [project, setProject] = useState<Project | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [generatedContent, setGeneratedContent] = useState<any[]>([]);
+  const [narrations, setNarrations] = useState<any[]>([]);
+  const [videoRenders, setVideoRenders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
@@ -68,7 +72,17 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [publishContent, setPublishContent] = useState("");
   const [generatingContent, setGeneratingContent] = useState(false);
   const [generateError, setGenerateError] = useState("");
+  const [trimmingAsset, setTrimmingAsset] = useState<Asset | null>(null);
+  const [aiEditingAsset, setAiEditingAsset] = useState<Asset | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Synthesize narration modal & content actions
+  const [narrateItem, setNarrateItem] = useState<any | null>(null);
+  const [voices, setVoices] = useState<any[]>([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState("");
+  const [synthesizing, setSynthesizing] = useState(false);
+  const [synthesizeMsg, setSynthesizeMsg] = useState("");
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
 
   useEffect(() => {
     loadAll();
@@ -86,13 +100,15 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         setProject(proj);
         setAssets(assetRes.items || []);
 
-        // Try to load AI-generated content
-        try {
-          const contentRes = await api.listGeneratedContent(projectId);
-          setGeneratedContent(contentRes.items || []);
-        } catch {
-          setGeneratedContent([]);
-        }
+        // Load AI-generated content, narrations, and video renders in parallel
+        const [contentRes, narrationRes, videoRes] = await Promise.all([
+          api.listGeneratedContent(projectId).catch(() => ({ items: [] })),
+          api.listProjectNarrations(projectId).catch(() => ({ items: [] })),
+          api.listProjectVideoRenders(projectId).catch(() => ({ items: [] })),
+        ]);
+        setGeneratedContent(contentRes.items || []);
+        setNarrations(narrationRes.items || []);
+        setVideoRenders(videoRes.items || []);
       }
     } catch (e: any) {
       setError(e.message || "Failed to load project");
@@ -178,6 +194,103 @@ export function ProjectWorkspace({ navigate, params }: Props) {
           projectId={projectId}
           postText={publishContent || `Check out our new project: ${projectTitle}`}
           onClose={() => setShowPublish(false)}
+        />
+      )}
+
+      {/* Synthesize Voice Narration Modal */}
+      {narrateItem && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Mic size={18} className="text-emerald-700" />
+                <h3 className="font-bold text-base text-slate-900">Synthesize Voice Narration</h3>
+              </div>
+              <button onClick={() => setNarrateItem(null)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <p className="text-xs text-slate-500">
+                Convert this AI text into a high-quality audio narration track using neural TTS or cloned voice.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Select Voice</label>
+                <select
+                  value={selectedVoiceId}
+                  onChange={e => setSelectedVoiceId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none bg-white"
+                >
+                  {voices.map((v: any) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name || v.voice_name} ({v.gender || "Neural"} · {v.language || "English"})
+                    </option>
+                  ))}
+                  {voices.length === 0 && <option value="">Default English Voice</option>}
+                </select>
+              </div>
+              {synthesizeMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
+                  {synthesizeMsg}
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => setNarrateItem(null)} className="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!projectId) return;
+                    setSynthesizing(true);
+                    setSynthesizeMsg("");
+                    try {
+                      const text = narrateItem.content || narrateItem.versions?.[0]?.content || "";
+                      await api.generateNarration({
+                        project_id: projectId,
+                        voice_id: selectedVoiceId || "default",
+                        text,
+                      });
+                      setSynthesizeMsg("✅ Audio narration synthesized! Available now in Podcast tab.");
+                      await loadAll();
+                      setTimeout(() => setNarrateItem(null), 1500);
+                    } catch (e: any) {
+                      setSynthesizeMsg(`❌ Synthesis failed: ${e.message || "Error"}`);
+                    } finally {
+                      setSynthesizing(false);
+                    }
+                  }}
+                  disabled={synthesizing}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {synthesizing ? <><Loader2 size={13} className="animate-spin" />Synthesizing…</> : "✨ Synthesize Audio"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clip Trimmer Modal */}
+      {trimmingAsset && (
+        <ClipTrimmer
+          asset={trimmingAsset}
+          onDone={async (_clippedId) => {
+            setTrimmingAsset(null);
+            await loadAll();
+          }}
+          onCancel={() => setTrimmingAsset(null)}
+        />
+      )}
+
+      {/* AI Video Edit Modal */}
+      {aiEditingAsset && (
+        <VideoEditModal
+          asset={aiEditingAsset}
+          onDone={async () => {
+            setAiEditingAsset(null);
+            await loadAll();
+          }}
+          onCancel={() => setAiEditingAsset(null)}
         />
       )}
 
@@ -273,19 +386,26 @@ export function ProjectWorkspace({ navigate, params }: Props) {
             <div className="rounded-2xl p-5" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
               <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A", marginBottom: "4px" }}>Generate AI Content</div>
               <p style={{ fontSize: "12px", color: "#64748B", marginBottom: "14px" }}>
-                Use the Groq AI engine to generate content from your uploaded files.
+                Select a content type to generate with the Groq AI engine.
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                {["social", "blog", "transcript", "podcast"].map(type => (
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { type: "social", emoji: "📱", label: "Social Posts" },
+                  { type: "blog", emoji: "📝", label: "Blog Article" },
+                  { type: "transcript", emoji: "📄", label: "Transcript" },
+                  { type: "podcast", emoji: "🎙️", label: "Podcast Script" },
+                  { type: "story", emoji: "🎬", label: "Story Script" },
+                  { type: "linkedin", emoji: "💼", label: "LinkedIn Post" },
+                ].map(item => (
                   <button
-                    key={type}
-                    onClick={() => handleGenerateContent(type)}
+                    key={item.type}
+                    onClick={() => handleGenerateContent(item.type)}
                     disabled={generatingContent}
-                    className="flex items-center gap-2 p-3 rounded-xl border text-left transition-all hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-50"
+                    className="flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-50"
                     style={{ border: "1.5px solid #E2E8F0", fontSize: "12px", fontWeight: 500, color: "#334155" }}
                   >
-                    {generatingContent ? <Loader2 size={14} className="animate-spin text-emerald-600" /> : <span>✨</span>}
-                    {type.charAt(0).toUpperCase() + type.slice(1)}
+                    {generatingContent ? <Loader2 size={16} className="animate-spin text-emerald-600 mb-1" /> : <span style={{ fontSize: "18px" }}>{item.emoji}</span>}
+                    <span>{item.label}</span>
                   </button>
                 ))}
               </div>
@@ -360,7 +480,7 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                           {content.status || "ready"}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <CopyButton text={textContent} />
                         <button
                           onClick={downloadTxt}
@@ -377,14 +497,58 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                         >
                           <Send size={11} /> Publish
                         </button>
+                        <button
+                          onClick={async () => {
+                            if (!projectId || !content.id) return;
+                            setRegeneratingId(content.id);
+                            try {
+                              await api.regenerateContent(content.id);
+                              await loadAll();
+                            } catch {}
+                            finally { setRegeneratingId(null); }
+                          }}
+                          disabled={regeneratingId === content.id}
+                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 text-[11px] font-semibold disabled:opacity-50"
+                          title="Regenerate with AI"
+                        >
+                          <RefreshCw size={11} className={regeneratingId === content.id ? "animate-spin" : ""} />
+                          {regeneratingId === content.id ? "Working…" : "Regenerate"}
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (!content.id) return;
+                            try {
+                              await api.deleteContent(content.id);
+                              setGeneratedContent(prev => prev.filter(c => c.id !== content.id));
+                            } catch {}
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          title="Delete content item"
+                        >
+                          <Trash2 size={12} />
+                        </button>
                       </div>
                     </div>
                     <p style={{ fontSize: "13px", color: "#334155", lineHeight: 1.6, whiteSpace: "pre-line" }}>
                       {textContent}
                     </p>
                     {wordCount > 0 && (
-                      <div style={{ fontSize: "11px", color: "#94A3B8", marginTop: "10px" }}>
-                        {wordCount} words
+                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-slate-100">
+                        <span style={{ fontSize: "11px", color: "#94A3B8" }}>{wordCount} words</span>
+                        <button
+                          onClick={async () => {
+                            setNarrateItem(content);
+                            setSynthesizeMsg("");
+                            try {
+                              const res = await api.listVoices();
+                              setVoices(res.items || []);
+                              if (res.items && res.items.length > 0) setSelectedVoiceId(res.items[0].id);
+                            } catch {}
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all"
+                        >
+                          <Mic size={12} /> Synthesize Audio Narration
+                        </button>
                       </div>
                     )}
                   </div>
@@ -411,11 +575,41 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                       </div>
                       <div style={{ fontSize: "11px", color: "#64748B" }}>{a.file_type} · {formatBytes(a.size)}</div>
                     </div>
+                    {a.mime_type?.startsWith("video/") && (
+                      <>
+                        <button
+                          onClick={() => setAiEditingAsset(a)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 transition-all shrink-0"
+                          title="Apply AI editing presets, 9:16 smart crop, silence removal, color grading"
+                        >
+                          <span>✨</span> AI Edit
+                        </button>
+                        <button
+                          onClick={() => setTrimmingAsset(a)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all shrink-0"
+                          title="Trim & edit video clip"
+                        >
+                          <Scissors size={12} /> Trim Clip
+                        </button>
+                      </>
+                    )}
                     {a.download_url && (
-                      <button onClick={() => handleDownloadAsset(a)} style={{ color: "#94A3B8" }}>
+                      <button onClick={() => handleDownloadAsset(a)} style={{ color: "#94A3B8" }} className="p-1 shrink-0" title="Download">
                         <Download size={15} />
                       </button>
                     )}
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.deleteAsset(a.id);
+                          setAssets(prev => prev.filter(item => item.id !== a.id));
+                        } catch {}
+                      }}
+                      className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 shrink-0"
+                      title="Delete asset"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 ))}
               </>
@@ -440,6 +634,18 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                         <Download size={15} />
                       </button>
                     )}
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.deleteAsset(a.id);
+                          setAssets(prev => prev.filter(item => item.id !== a.id));
+                        } catch {}
+                      }}
+                      className="p-1 rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 shrink-0"
+                      title="Delete asset"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 ))}
               </>
@@ -466,12 +672,33 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: "15px", color: "#0F172A" }}>{projectTitle}</div>
                   <div style={{ fontSize: "12px", color: "#64748B", marginTop: "2px" }}>Podcast Episode</div>
-                  <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 600, marginTop: "4px" }}>AI-Generated Narration</div>
+                  <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 600, marginTop: "4px" }}>
+                    {narrations.length > 0 ? `${narrations.length} narration(s) available` : "AI-Generated Narration"}
+                  </div>
                 </div>
               </div>
 
-              {/* Audio playback */}
-              {generatedAssets.some(a => a.mime_type?.startsWith("audio/")) ? (
+              {/* List narrations or audio assets */}
+              {narrations.length > 0 ? (
+                <div className="flex flex-col gap-3">
+                  {narrations.slice(0, 3).map((n: any) => (
+                    <div key={n.id} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
+                      <Mic size={16} style={{ color: "#15803D", flexShrink: 0 }} />
+                      <div className="flex-1 min-w-0">
+                        <div style={{ fontSize: "12px", fontWeight: 500, color: "#0F172A" }} className="truncate">
+                          {n.title || n.voice_name || "Narration"}
+                        </div>
+                        {n.duration_seconds && (
+                          <div style={{ fontSize: "11px", color: "#64748B" }}>{Math.round(n.duration_seconds)}s</div>
+                        )}
+                      </div>
+                      {n.audio_url && (
+                        <audio controls src={n.audio_url} className="h-8" style={{ maxWidth: "160px" }} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : generatedAssets.some(a => a.mime_type?.startsWith("audio/")) ? (
                 <div>
                   <audio
                     ref={audioRef}
@@ -485,20 +712,7 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-3 py-6">
-                  <div className="flex items-center justify-center gap-6">
-                    <button style={{ color: "#64748B", fontSize: "20px" }}>⏮</button>
-                    <button
-                      onClick={() => setIsPlaying(p => !p)}
-                      className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md"
-                      style={{ background: "#15803D" }}
-                    >
-                      {isPlaying ? <Pause size={20} /> : <Play size={20} />}
-                    </button>
-                    <button style={{ color: "#64748B", fontSize: "20px" }}>⏭</button>
-                  </div>
-                  <div style={{ fontSize: "12px", color: "#94A3B8" }}>
-                    Generate podcast content to enable playback
-                  </div>
+                  <div style={{ fontSize: "12px", color: "#94A3B8" }}>Generate podcast content to enable playback</div>
                   <button
                     onClick={() => handleGenerateContent("podcast")}
                     disabled={generatingContent}
@@ -531,55 +745,96 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         {activeTab === "video" && (
           <div className="flex flex-col gap-4">
             <div className="rounded-2xl overflow-hidden aspect-video flex items-center justify-center relative" style={{ background: "#0F172A" }}>
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-6xl">🎬</div>
-              </div>
-              {generatedAssets.some(a => a.mime_type?.startsWith("video/")) ? (
+              {videoRenders.length > 0 || generatedAssets.some(a => a.mime_type?.startsWith("video/")) ? (
                 <video
                   controls
-                  src={generatedAssets.find(a => a.mime_type?.startsWith("video/"))?.download_url || ""}
+                  src={
+                    videoRenders[0]?.download_url ||
+                    generatedAssets.find(a => a.mime_type?.startsWith("video/"))?.download_url ||
+                    ""
+                  }
                   className="w-full h-full object-contain"
                 />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                  <div className="text-6xl">🎬</div>
                   <div className="text-white text-sm font-semibold opacity-80">No video generated yet</div>
                   <button
-                    onClick={() => handleGenerateContent("story")}
+                    onClick={async () => {
+                      // Use real content ID if available
+                      const storyContent = generatedContent.find(c => c.content_type === "story" || c.content_type === "transcript");
+                      if (!storyContent) {
+                        setGenerateError("Generate story/transcript content first before creating a video.");
+                        return;
+                      }
+                      setGeneratingContent(true);
+                      setGenerateError("");
+                      try {
+                        await api.generateVideo(projectId!, {
+                          story_id: storyContent.id,
+                          template_type: "documentary",
+                          aspect_ratios: ["16:9"],
+                          resolution: "1080p",
+                        });
+                        await loadAll();
+                      } catch (e: any) {
+                        setGenerateError(e.message || "Video generation failed.");
+                      } finally {
+                        setGeneratingContent(false);
+                      }
+                    }}
                     disabled={generatingContent}
                     className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-50"
                     style={{ background: "#15803D" }}
                   >
                     {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Video"}
                   </button>
+                  {generateError && (
+                    <div className="px-4 py-2 rounded-xl bg-red-950/60 border border-red-800 text-red-300 text-xs max-w-xs text-center">
+                      {generateError}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
             <div style={{ fontSize: "15px", fontWeight: 600, color: "#0F172A" }}>{projectTitle}</div>
-            <div style={{ fontSize: "12px", color: "#64748B" }}>AI-Generated Video</div>
+            <div style={{ fontSize: "12px", color: "#64748B" }}>
+              {videoRenders.length > 0 ? `${videoRenders.length} render(s) available` : "AI-Generated Video"}
+            </div>
+            {videoRenders.length > 0 && (
+              <div className="flex flex-col gap-2">
+                {videoRenders.map((r: any) => (
+                  <div key={r.id} className="flex items-center gap-3 p-3 rounded-2xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+                    <span style={{ fontSize: "18px" }}>🎬</span>
+                    <div className="flex-1">
+                      <div style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A" }}>
+                        {r.aspect_ratio} · {r.resolution} · {r.format?.toUpperCase()}
+                      </div>
+                      <div style={{ fontSize: "11px", color: "#64748B" }}>
+                        {r.duration_seconds ? `${Math.round(r.duration_seconds)}s` : ""}
+                        {r.file_size ? ` · ${formatBytes(r.file_size)}` : ""}
+                      </div>
+                    </div>
+                    {r.download_url && (
+                      <a href={r.download_url} download
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl"
+                        style={{ background: "#15803D", color: "white", fontSize: "12px", fontWeight: 600 }}
+                      >
+                        <Download size={12} /> Download
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2">
-              {[
-                { label: "Export", icon: ArrowDownToLine, primary: true },
-                { label: "Download", icon: Download, primary: false },
-                { label: "Share", icon: Share2, primary: false },
-              ].map(btn => {
-                const Icon = btn.icon;
-                return (
-                  <button
-                    key={btn.label}
-                    onClick={() => btn.label === "Share" ? setShowPublish(true) : undefined}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl transition-all"
-                    style={{
-                      background: btn.primary ? "#15803D" : "white",
-                      color: btn.primary ? "white" : "#334155",
-                      border: btn.primary ? "none" : "1.5px solid #E2E8F0",
-                      fontSize: "13px", fontWeight: 600,
-                    }}
-                  >
-                    <Icon size={14} />
-                    {btn.label}
-                  </button>
-                );
-              })}
+              <button
+                onClick={() => setShowPublish(true)}
+                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl transition-all"
+                style={{ background: "white", color: "#334155", border: "1.5px solid #E2E8F0", fontSize: "13px", fontWeight: 600 }}
+              >
+                <Share2 size={14} /> Share
+              </button>
             </div>
           </div>
         )}

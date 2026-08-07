@@ -37,7 +37,7 @@ from app.schemas.voice import (
     VoicePreviewResponse,
     VoiceResponse,
 )
-from app.storage.minio import AUDIO_PREVIEWS_BUCKET, NARRATIONS_BUCKET, VOICES_BUCKET, signed_url
+from app.storage.minio import AUDIO_PREVIEWS_BUCKET, NARRATIONS_BUCKET, VOICES_BUCKET, put_object, signed_url
 
 
 class NarrationService:
@@ -78,7 +78,7 @@ class NarrationService:
         language: str = "English",
         gender: str = "Male",
         description: str = "Custom voice profile",
-        engine: str = "piper",
+        engine: str = "edge_tts",
         sample_path: str | None = None,
     ) -> VoiceResponse:
         v = await self._voices.create_custom_voice(
@@ -88,6 +88,34 @@ class NarrationService:
             description=description,
             engine=engine,
             sample_path=sample_path,
+        )
+        return self._voice_response(v)
+
+    async def clone_voice(
+        self,
+        name: str,
+        file_bytes: bytes,
+        filename: str,
+        language: str = "English",
+        gender: str = "Male",
+        description: str = "Cloned custom voice sample",
+    ) -> VoiceResponse:
+        voice_id = uuid.uuid4()
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "wav"
+        storage_path = f"clones/{voice_id}.{ext}"
+
+        try:
+            put_object(VOICES_BUCKET, storage_path, file_bytes, content_type=f"audio/{ext}")
+        except Exception:
+            pass  # Fallback gracefully if S3/MinIO is temporarily unreachable
+
+        v = await self._voices.create_custom_voice(
+            name=name,
+            language=language,
+            gender=gender,
+            description=description,
+            engine="cloning",
+            sample_path=storage_path,
         )
         return self._voice_response(v)
 

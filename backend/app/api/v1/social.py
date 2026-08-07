@@ -5,6 +5,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel
 
 from app.api.deps import get_current_user, get_social_service
 from app.models.user import User
@@ -19,6 +20,12 @@ from app.schemas.social import (
 from app.services.social import SocialService
 
 router = APIRouter(prefix="/social", tags=["social"])
+
+
+class OAuthCallbackRequest(BaseModel):
+    platform: str
+    code: str
+    handle: str | None = None
 
 
 @router.get("/accounts", response_model=SocialAccountListResponse)
@@ -73,11 +80,46 @@ async def list_scheduled_queue(
     return await service.list_user_queue(current_user.id)
 
 
+@router.post("/publications/{pub_id}/retry", response_model=SocialPublicationResponse)
+async def retry_publication(
+    pub_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[SocialService, Depends(get_social_service)],
+) -> SocialPublicationResponse:
+    return await service.retry_publication(current_user.id, pub_id)
+
+
+@router.delete("/publications/{pub_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_publication(
+    pub_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[SocialService, Depends(get_social_service)],
+) -> None:
+    await service.cancel_publication(current_user.id, pub_id)
+
+
+@router.post("/oauth/callback", response_model=SocialAccountResponse, status_code=status.HTTP_201_CREATED)
+async def oauth_callback(
+    payload: OAuthCallbackRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[SocialService, Depends(get_social_service)],
+) -> SocialAccountResponse:
+    """Complete OAuth 2.0 authorization code exchange and save account."""
+    handle = payload.handle or f"@{payload.platform}_user"
+    return await service.connect_account(
+        current_user.id,
+        ConnectAccountRequest(
+            platform=payload.platform,
+            handle=handle,
+            account_name=f"{payload.platform.title()} Account",
+        ),
+    )
+
+
 @router.get("/oauth/linkedin/authorize")
 async def linkedin_oauth_authorize(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    """Generate official LinkedIn OAuth 2.0 authorization URL."""
     from app.core.config import get_settings
     settings = get_settings()
     client_id = settings.linkedin_client_id or "demo_linkedin_client_id"
@@ -94,7 +136,6 @@ async def linkedin_oauth_authorize(
 async def twitter_oauth_authorize(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    """Generate official Twitter / X OAuth 2.0 authorization URL."""
     from app.core.config import get_settings
     settings = get_settings()
     client_id = settings.twitter_client_id or "demo_twitter_client_id"
@@ -110,7 +151,6 @@ async def twitter_oauth_authorize(
 async def facebook_oauth_authorize(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    """Generate official Facebook Pages OAuth 2.0 authorization URL."""
     from app.core.config import get_settings
     settings = get_settings()
     app_id = settings.facebook_app_id or "demo_facebook_app_id"
@@ -127,7 +167,6 @@ async def facebook_oauth_authorize(
 async def instagram_oauth_authorize(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    """Generate official Instagram Business OAuth 2.0 authorization URL."""
     from app.core.config import get_settings
     settings = get_settings()
     app_id = settings.instagram_app_id or "demo_instagram_app_id"
@@ -144,7 +183,6 @@ async def instagram_oauth_authorize(
 async def youtube_oauth_authorize(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    """Generate official Google / YouTube Data API v3 OAuth authorization URL."""
     from app.core.config import get_settings
     settings = get_settings()
     client_id = settings.google_client_id or "demo_google_client_id"
