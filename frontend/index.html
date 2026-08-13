@@ -12,31 +12,46 @@
       html, body { height: 100%; margin: 0; font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
       #root { height: 100%; }
 
-      /* ── Google Translate Banner Suppression ────────────────────────────── */
+      /* ── Google Translate Banner & Logo Suppression ────────────────────────────── */
       .goog-te-banner-frame,
       .goog-te-balloon-frame,
+      .goog-te-spinner-pos,
+      .goog-te-menu-frame,
+      .goog-te-menu2,
+      .goog-te-menu-value,
       #goog-gt-tt,
-      .goog-te-menu-value:focus,
+      #goog-gt-vt,
       .goog-logo-link,
       .skiptranslate,
       .VIpgJd-y65n-U4352-bRf2Ze,
+      .VIpgJd-y65n-U4352-bRf2Ze-OWXpnd,
       .VIpgJd-ZT2df-O2th2e,
+      .VIpgJd-ZAoybd,
       iframe[class*="goog-te"],
-      iframe[id*="goog-gt"] {
+      iframe[id*="goog-gt"],
+      #google_translate_element {
         display: none !important;
         visibility: hidden !important;
-        height: 0 !important;
-        width: 0 !important;
         opacity: 0 !important;
         pointer-events: none !important;
+        height: 0 !important;
+        width: 0 !important;
+        max-height: 0 !important;
+        max-width: 0 !important;
+        overflow: hidden !important;
+        position: absolute !important;
+        top: -9999px !important;
+        left: -9999px !important;
+        z-index: -9999 !important;
+      }
+      .goog-text-highlight {
+        background-color: transparent !important;
+        background: none !important;
+        box-shadow: none !important;
       }
       body {
         top: 0px !important;
         position: static !important;
-        min-height: 100% !important;
-      }
-      #google_translate_element {
-        display: none !important;
       }
     </style>
   </head>

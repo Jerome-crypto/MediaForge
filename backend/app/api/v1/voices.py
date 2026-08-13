@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 
 from app.api.deps import get_current_user, get_narration_service
 from app.models.user import User
@@ -80,3 +80,13 @@ async def preview_voice(
     service: Annotated[NarrationService, Depends(get_narration_service)],
 ) -> VoicePreviewResponse:
     return await service.preview_voice(voice_id)
+
+
+@router.get("/{voice_id}/audio-preview")
+async def stream_voice_audio_preview(
+    voice_id: uuid.UUID,
+    service: Annotated[NarrationService, Depends(get_narration_service)],
+) -> Response:
+    audio_bytes, media_type = await service.get_voice_preview_audio(voice_id)
+    return Response(content=audio_bytes, media_type=media_type)
+

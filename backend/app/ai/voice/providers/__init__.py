@@ -6,6 +6,7 @@ from app.ai.voice.providers.cloning import VoiceCloningProvider
 from app.ai.voice.providers.edge_tts import EdgeTTSProvider
 from app.ai.voice.providers.kokoro import KokoroProvider
 from app.ai.voice.providers.piper import PiperProvider
+from app.core.errors import ValidationError
 
 _PROVIDERS: dict[str, VoiceProvider] = {
     "edge_tts": EdgeTTSProvider(),
@@ -16,8 +17,9 @@ _PROVIDERS: dict[str, VoiceProvider] = {
 
 
 def get_voice_provider(engine: str) -> VoiceProvider:
+    if not engine or engine == "default":
+        return _PROVIDERS["edge_tts"]
     provider = _PROVIDERS.get(engine)
     if provider is None:
-        # Fallback to high-quality Edge TTS if engine is unspecified or default
-        return _PROVIDERS["edge_tts"]
+        raise ValidationError(f"unsupported voice engine: {engine}")
     return provider

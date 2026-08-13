@@ -138,25 +138,34 @@ export function VoiceStudio({ navigate }: Props) {
       return;
     }
 
-    // Fetch preview from backend
+    // Fetch real neural audio preview from backend
     setPreviewLoading(voice.id);
     try {
-      const res = await api.getVoicePreview(voice.id);
-      const url = res.preview_url;
+      let url = voice.preview_url;
+      if (!url) {
+        try {
+          const res = await api.getVoicePreview(voice.id);
+          url = res.preview_url;
+        } catch {
+          url = api.getVoiceAudioPreviewUrl(voice.id);
+        }
+      }
       const audio = new Audio(url);
       audioRefs.current[voice.id] = audio;
       audio.onended = () => setPlayingId(null);
-      audio.onerror = () => setPlayingId(null);
-      audio.play();
+      audio.onerror = () => {
+        const directAudio = new Audio(api.getVoiceAudioPreviewUrl(voice.id));
+        audioRefs.current[voice.id] = directAudio;
+        directAudio.onended = () => setPlayingId(null);
+        directAudio.onerror = () => setPlayingId(null);
+        directAudio.play().catch(() => setPlayingId(null));
+      };
+      await audio.play();
       setPlayingId(voice.id);
-      // Update voice preview_url in local state
       setVoices(prev => prev.map(v => v.id === voice.id ? { ...v, preview_url: url } : v));
     } catch (e: any) {
-      // Fallback: use Web Speech API
-      const utterance = new SpeechSynthesisUtterance(`Hello, I am ${voice.name}. ${voice.description || "Ready to narrate your story."}`);
-      utterance.onend = () => setPlayingId(null);
-      window.speechSynthesis.speak(utterance);
-      setPlayingId(voice.id);
+      console.warn("Could not play neural voice preview:", e);
+      setPlayingId(null);
     } finally {
       setPreviewLoading(null);
     }

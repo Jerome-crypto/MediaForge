@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { NavigateFn } from "../App";
-import { CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, AlertCircle } from "lucide-react";
 import { api } from "../../lib/api";
 
 interface Props {
@@ -14,29 +14,53 @@ interface Props {
     style?: string;
     voice?: string;
     contentType?: string;
+    hasMedia?: boolean;
   };
 }
-
-const stages = [
-  { id: "analyze", label: "Analyzing Content", duration: 2000 },
-  { id: "transcribe", label: "Transcribing Media", duration: 2500 },
-  { id: "structure", label: "Building Story Structure", duration: 2000 },
-  { id: "script", label: "Generating Script", duration: 2500 },
-  { id: "aiContent", label: "AI Writing Content", duration: 3000 },
-  { id: "narration", label: "AI Voice Narration", duration: 3500 },
-  { id: "video", label: "Producing Video", duration: 3000 },
-  { id: "social", label: "Generating Social Posts", duration: 2000 },
-  { id: "export", label: "Preparing Exports", duration: 1500 },
-];
 
 export function GenerationScreen({ navigate, params }: Props) {
   const [currentStage, setCurrentStage] = useState(0);
   const [stageProgress, setStageProgress] = useState(0);
   const [done, setDone] = useState(false);
   const [assetsReady, setAssetsReady] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
 
   const projectName = params?.projectName || "My Project";
   const projectId = params?.projectId;
+
+  // Build active stages dynamically based on actual requested outputs
+  const stages = useMemo(() => {
+    const outputs = params?.outputs || ["social", "blog"];
+    const hasMedia = Boolean(params?.hasMedia);
+
+    const stageList = [
+      { id: "analyze", label: "Analyzing Requirements", duration: 1500 },
+    ];
+
+    if (hasMedia) {
+      stageList.push({ id: "transcribe", label: "Transcribing Uploaded Media", duration: 2500 });
+    }
+
+    stageList.push(
+      { id: "structure", label: "Building Story Structure", duration: 1800 },
+      { id: "aiContent", label: "AI Writing Content", duration: 2500 }
+    );
+
+    if (outputs.includes("podcast") || outputs.includes("narration")) {
+      stageList.push({ id: "narration", label: "AI Voice Narration", duration: 2500 });
+    }
+
+    if (outputs.includes("video") || outputs.includes("clips") || outputs.includes("documentary_video")) {
+      stageList.push({ id: "video", label: "Producing Video Assets", duration: 3000 });
+    }
+
+    stageList.push(
+      { id: "social", label: "Formatting Social Outputs", duration: 1500 },
+      { id: "export", label: "Preparing Exports", duration: 1200 }
+    );
+
+    return stageList;
+  }, [params?.outputs, params?.hasMedia]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -44,6 +68,7 @@ export function GenerationScreen({ navigate, params }: Props) {
     
     // Trigger real content generation on backend
     const triggerGenerations = async () => {
+      setGenerationError(null);
       try {
         const requestedOutputs = params?.outputs || ["social", "blog"];
         const promptDetails = [
@@ -54,25 +79,24 @@ export function GenerationScreen({ navigate, params }: Props) {
           params?.contentType ? `Type: ${params.contentType}` : "",
         ].filter(Boolean).join(" | ");
 
-        let firstTextContentId: string | null = null;
+        let successCount = 0;
+        let lastErr = "";
 
         for (const output of requestedOutputs) {
-          // Skip non-text outputs for the LLM content call
           if (["clips", "thumbnail", "video", "documentary_video"].includes(output)) continue;
           try {
             const outputPrompt = promptDetails
               ? `${output.toUpperCase()} generation. ${promptDetails}`
               : `Generate professional ${output} content`;
-            const result = await api.generateContent(projectId, output, outputPrompt);
-            if (result?.id && !firstTextContentId) {
-              firstTextContentId = result.id;
-            }
-          } catch (e) {
+            await api.generateContent(projectId, output, outputPrompt);
+            successCount++;
+          } catch (e: any) {
             console.warn(`Failed to generate ${output}:`, e);
+            lastErr = e.message || "Content generation call failed";
           }
         }
 
-        // Auto-generate narration from first text content if podcast/transcript requested
+        // Auto-generate narration from first text content if podcast requested
         if (requestedOutputs.includes("podcast") || requestedOutputs.includes("transcript")) {
           try {
             const voicesRes = await api.listVoices();
@@ -97,8 +121,12 @@ export function GenerationScreen({ navigate, params }: Props) {
             console.warn("Auto-narration skipped:", e);
           }
         }
-      } catch (err) {
-        console.error("Error triggering AI generation:", err);
+
+        if (successCount === 0 && requestedOutputs.some(o => !["clips", "thumbnail", "video"].includes(o))) {
+          if (!cancelled) setGenerationError(lastErr || "Could not reach AI provider. Please check AI provider settings.");
+        }
+      } catch (err: any) {
+        if (!cancelled) setGenerationError(err.message || "Generation error");
       }
     };
 
@@ -118,9 +146,10 @@ export function GenerationScreen({ navigate, params }: Props) {
       }
     };
     poll();
-    const interval = setInterval(poll, 3000);
+    const interval = setInterval(poll, 2500);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [projectId]);
+  }, [projectId, params]);
+
   const totalProgress = Math.round(((currentStage + stageProgress / 100) / stages.length) * 100);
   const remaining = Math.max(0, stages.slice(currentStage).reduce((a, s) => a + s.duration, 0) / 1000);
 
@@ -144,7 +173,7 @@ export function GenerationScreen({ navigate, params }: Props) {
         clearInterval(timer);
         setTimeout(() => {
           const atLastStage = currentStage + 1 >= stages.length;
-          const canFinish = atLastStage && (assetsReady || !projectId);
+          const canFinish = atLastStage && (assetsReady || !projectId || generationError);
           if (canFinish) {
             setDone(true);
           } else if (atLastStage) {
@@ -159,41 +188,59 @@ export function GenerationScreen({ navigate, params }: Props) {
     }, interval);
 
     return () => clearInterval(timer);
-  }, [currentStage, done, assetsReady, projectId]);
+  }, [currentStage, done, assetsReady, projectId, stages, generationError]);
 
   if (done) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 py-12" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
-        <div className="w-20 h-20 rounded-full flex items-center justify-center mb-6 shadow-lg" style={{ background: "#15803D" }}>
-          <CheckCircle2 size={40} color="white" />
-        </div>
-        <h1 style={{ fontWeight: 800, fontSize: "26px", color: "#0F172A", textAlign: "center", letterSpacing: "-0.4px" }}>
-          Content Ready! 🎉
-        </h1>
-        <p style={{ color: "#64748B", fontSize: "14px", marginTop: "8px", textAlign: "center", maxWidth: "280px", lineHeight: 1.6 }}>
-          All outputs for <strong style={{ color: "#0F172A" }}>{projectName}</strong> have been generated successfully.
-        </p>
-
-        <div className="w-full max-w-sm mt-8 flex flex-col gap-3">
-          {(params?.outputs || ["podcast", "social"]).slice(0, 4).map(o => (
-            <div key={o} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
-              <CheckCircle2 size={18} style={{ color: "#22C55E" }} />
-              <span style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A", textTransform: "capitalize" }}>{o.replace("_", " ")} generated</span>
+        {generationError ? (
+          <>
+            <div className="w-20 h-20 rounded-full flex items-center justify-center mb-6 shadow-lg bg-amber-500">
+              <AlertCircle size={40} color="white" />
             </div>
-          ))}
-        </div>
+            <h1 style={{ fontWeight: 800, fontSize: "24px", color: "#0F172A", textAlign: "center" }}>
+              Generation Attention Required
+            </h1>
+            <p style={{ color: "#64748B", fontSize: "14px", marginTop: "8px", textAlign: "center", maxWidth: "340px", lineHeight: 1.6 }}>
+              {generationError}
+            </p>
+            <div className="w-full max-w-sm mt-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+              💡 You can configure your AI Provider (Groq, OpenAI, Ollama) in <strong>AI Settings</strong> or generate content manually from the project workspace.
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="w-20 h-20 rounded-full flex items-center justify-center mb-6 shadow-lg" style={{ background: "#15803D" }}>
+              <CheckCircle2 size={40} color="white" />
+            </div>
+            <h1 style={{ fontWeight: 800, fontSize: "26px", color: "#0F172A", textAlign: "center", letterSpacing: "-0.4px" }}>
+              Content Production Ready! 🎉
+            </h1>
+            <p style={{ color: "#64748B", fontSize: "14px", marginTop: "8px", textAlign: "center", maxWidth: "320px", lineHeight: 1.6 }}>
+              All requested outputs for <strong style={{ color: "#0F172A" }}>{projectName}</strong> have been processed.
+            </p>
+
+            <div className="w-full max-w-sm mt-6 flex flex-col gap-2.5">
+              {(params?.outputs || ["social", "blog"]).slice(0, 5).map(o => (
+                <div key={o} className="flex items-center gap-3 p-3 rounded-xl bg-white border border-slate-200">
+                  <CheckCircle2 size={18} style={{ color: "#22C55E" }} />
+                  <span style={{ fontSize: "13px", fontWeight: 500, color: "#0F172A", textTransform: "capitalize" }}>{o.replace("_", " ")}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         <button
           onClick={() => navigate("workspace", { projectId, projectName })}
-          className="w-full max-w-sm mt-6 py-4 rounded-2xl text-white shadow-md transition-all hover:opacity-90"
-          style={{ background: "#15803D", fontWeight: 600, fontSize: "15px" }}
+          className="w-full max-w-sm mt-6 py-4 rounded-2xl text-white shadow-md transition-all hover:opacity-90 font-semibold text-base flex items-center justify-center gap-2"
+          style={{ background: "#15803D" }}
         >
           Open Project Workspace
         </button>
         <button
           onClick={() => navigate("dashboard")}
-          className="mt-3 py-2"
-          style={{ fontSize: "14px", color: "#64748B" }}
+          className="mt-3 py-2 text-sm text-slate-500 hover:text-slate-700"
         >
           Back to Dashboard
         </button>
@@ -222,7 +269,7 @@ export function GenerationScreen({ navigate, params }: Props) {
       </div>
 
       {/* Overall Progress */}
-      <div className="rounded-2xl p-5 mb-6" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+      <div className="rounded-2xl p-5 mb-6 bg-white border border-slate-200 shadow-sm">
         <div className="flex justify-between items-end mb-3">
           <span style={{ fontWeight: 700, fontSize: "32px", color: "#15803D" }}>{totalProgress}%</span>
           <div className="flex items-center gap-1.5" style={{ color: "#64748B", fontSize: "12px" }}>
@@ -230,13 +277,13 @@ export function GenerationScreen({ navigate, params }: Props) {
             <span>~{Math.ceil(remaining)}s remaining</span>
           </div>
         </div>
-        <div className="w-full rounded-full h-3" style={{ background: "#F1F5F9" }}>
+        <div className="w-full rounded-full h-3 bg-slate-100">
           <div
             className="h-3 rounded-full transition-all duration-300"
             style={{ width: `${totalProgress}%`, background: "linear-gradient(90deg, #15803D, #10B981)" }}
           />
         </div>
-        <p className="mt-3" style={{ fontSize: "13px", color: "#334155", fontWeight: 500 }}>
+        <p className="mt-3 text-sm text-slate-700 font-semibold">
           {stages[currentStage]?.label}…
         </p>
       </div>
@@ -299,8 +346,8 @@ export function GenerationScreen({ navigate, params }: Props) {
         })}
       </div>
 
-      <p className="text-center mt-8" style={{ fontSize: "12px", color: "#94A3B8", lineHeight: 1.5 }}>
-        You can leave this screen — we'll notify you when it's ready
+      <p className="text-center mt-8 text-xs text-slate-400 leading-relaxed">
+        You can leave this screen — your project is processing asynchronously
       </p>
     </div>
   );

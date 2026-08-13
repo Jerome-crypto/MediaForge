@@ -3,7 +3,7 @@ import { NavigateFn } from "../App";
 import {
   Download, Share2, Copy, Check, Play, Pause,
   ChevronLeft, FileText, Video, Mic, Image, Package, ArrowDownToLine,
-  Loader2, AlertCircle, RefreshCw, Send, Scissors
+  Loader2, AlertCircle, RefreshCw, Send, Scissors, Trash2, X
 } from "lucide-react";
 import { api } from "../../lib/api";
 import type { Asset, Project } from "../../lib/types";
@@ -83,6 +83,11 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [synthesizing, setSynthesizing] = useState(false);
   const [synthesizeMsg, setSynthesizeMsg] = useState("");
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
+
+  // Inline content studio state
+  const [inlineContentType, setInlineContentType] = useState("social");
+  const [inlinePrompt, setInlinePrompt] = useState("");
+  const [showInlineCreate, setShowInlineCreate] = useState(false);
 
   useEffect(() => {
     loadAll();
@@ -439,20 +444,104 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         {/* AI CONTENT */}
         {activeTab === "content" && (
           <div className="flex flex-col gap-4">
-            {generatedContent.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12">
-                <div style={{ fontSize: "40px", marginBottom: "12px" }}>✨</div>
-                <div style={{ fontSize: "15px", fontWeight: 600, color: "#334155" }}>No AI content yet</div>
-                <div style={{ fontSize: "13px", color: "#94A3B8", marginTop: "6px", textAlign: "center" }}>
-                  Go to Overview and click "Generate AI Content" to create social posts, blog articles, and more.
+            {/* Inline AI Content Studio Banner */}
+            <div className="rounded-2xl p-4 bg-white border border-slate-200 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">✨</span>
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-900">AI Content Studio</h3>
+                    <p className="text-xs text-slate-500">Create or generate posts, articles, scripts & transcripts.</p>
+                  </div>
                 </div>
                 <button
-                  onClick={() => setActiveTab("overview")}
-                  className="mt-4 px-4 py-2 rounded-xl text-sm font-semibold text-white"
-                  style={{ background: "#15803D" }}
+                  onClick={() => setShowInlineCreate(!showInlineCreate)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-all flex items-center gap-1.5"
                 >
-                  Go to Overview
+                  {showInlineCreate ? "Close Studio" : "+ Create AI Content"}
                 </button>
+              </div>
+
+              {(showInlineCreate || generatedContent.length === 0) && (
+                <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {[
+                      { id: "social", label: "📱 Social", desc: "Social post" },
+                      { id: "blog", label: "📝 Blog", desc: "Article" },
+                      { id: "linkedin", label: "💼 LinkedIn", desc: "LinkedIn post" },
+                      { id: "podcast", label: "🎙️ Podcast", desc: "Audio script" },
+                      { id: "story", label: "🎬 Story", desc: "Narrative" },
+                      { id: "transcript", label: "📄 Transcript", desc: "Notes" },
+                    ].map(type => (
+                      <button
+                        key={type.id}
+                        onClick={() => setInlineContentType(type.id)}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          inlineContentType === type.id
+                            ? "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold"
+                            : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div className="text-xs">{type.label}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={inlinePrompt}
+                      onChange={e => setInlinePrompt(e.target.value)}
+                      placeholder={`Custom prompt for ${inlineContentType} (optional)...`}
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                    <button
+                      onClick={async () => {
+                        if (!projectId) return;
+                        setGeneratingContent(true);
+                        setGenerateError("");
+                        try {
+                          await api.generateContent(
+                            projectId,
+                            inlineContentType,
+                            inlinePrompt || `Generate professional ${inlineContentType} content`
+                          );
+                          setInlinePrompt("");
+                          setShowInlineCreate(false);
+                          await loadAll();
+                        } catch (e: any) {
+                          setGenerateError(e.message || "Failed to generate content");
+                        } finally {
+                          setGeneratingContent(false);
+                        }
+                      }}
+                      disabled={generatingContent}
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                    >
+                      {generatingContent ? (
+                        <><Loader2 size={13} className="animate-spin" /> Generating...</>
+                      ) : (
+                        "✨ Generate"
+                      )}
+                    </button>
+                  </div>
+
+                  {generateError && (
+                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                      <AlertCircle size={13} /> {generateError}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {generatedContent.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8">
+                <div style={{ fontSize: "36px", marginBottom: "8px" }}>✨</div>
+                <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>No generated content yet</div>
+                <div style={{ fontSize: "12px", color: "#94A3B8", marginTop: "4px" }}>
+                  Select a content type above and click Generate to create content instantly.
+                </div>
               </div>
             ) : (
               generatedContent.map((content, i) => {

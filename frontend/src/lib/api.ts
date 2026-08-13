@@ -332,6 +332,10 @@ export const api = {
     return request(`/voices/${voiceId}/preview`, { method: "POST" });
   },
 
+  getVoiceAudioPreviewUrl(voiceId: string): string {
+    return `${API_BASE}/voices/${voiceId}/audio-preview`;
+  },
+
   createCustomVoice(payload: {
     name: string;
     language?: string;

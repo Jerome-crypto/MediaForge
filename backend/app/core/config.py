@@ -105,7 +105,9 @@ class Settings(BaseSettings):
     whisper_compute_type: str = "int8"
 
     # ---- TTS / Voice Studio ----
-    tts_default_engine: str = "kokoro"
+    tts_default_engine: str = "voicebox"
+    voicebox_base_url: str = ""
+    voicebox_binary: str = ""
     kokoro_base_url: str = ""
     kokoro_binary: str = ""
     piper_binary: str = ""

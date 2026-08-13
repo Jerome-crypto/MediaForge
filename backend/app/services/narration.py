@@ -9,6 +9,7 @@ from app.ai.voice.context import (
     extract_story_text,
 )
 from app.ai.voice.engine import NarrationEngine
+from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationError
 from app.models.generated_content import GenerationStatus
 from app.models.podcast import PodcastStatus
@@ -37,7 +38,7 @@ from app.schemas.voice import (
     VoicePreviewResponse,
     VoiceResponse,
 )
-from app.storage.minio import AUDIO_PREVIEWS_BUCKET, NARRATIONS_BUCKET, VOICES_BUCKET, put_object, signed_url
+from app.storage.minio import AUDIO_PREVIEWS_BUCKET, NARRATIONS_BUCKET, VOICES_BUCKET, get_object, put_object, signed_url
 
 
 class NarrationService:
@@ -137,6 +138,21 @@ class NarrationService:
             preview_url=stored.download_url or signed_url(AUDIO_PREVIEWS_BUCKET, stored.storage_path),
             duration_seconds=stored.duration_seconds,
         )
+
+    async def get_voice_preview_audio(self, voice_id: uuid.UUID) -> tuple[bytes, str]:
+        voice = await self._voices.get_by_id(voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+        if voice.sample_path:
+            try:
+                data = get_object(VOICES_BUCKET, voice.sample_path)
+                ext = voice.sample_path.rsplit(".", 1)[-1].lower()
+                mime = "audio/mpeg" if ext == "mp3" else f"audio/{ext}"
+                return data, mime
+            except Exception:
+                pass
+        audio_file, _stored = await self._engine.generate_preview(voice)
+        return audio_file.data, audio_file.content_type
 
     async def generate(
         self, owner_id: uuid.UUID, payload: GenerateNarrationRequest

@@ -167,6 +167,7 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         voice: selectedVoice,
         goal,
         audience,
+        hasMedia: uploadedFiles.length > 0,
       });
     } catch (err: any) {
       setSubmitError(err.message || "Failed to create project. Check your connection.");
