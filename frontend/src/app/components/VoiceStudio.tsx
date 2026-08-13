@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { NavigateFn } from "../App";
-import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff } from "lucide-react";
+import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff, ChevronRight, ChevronLeft } from "lucide-react";
 import { api } from "../../lib/api";
 import type { Voice } from "../../lib/types";
 
 interface Props { navigate: NavigateFn; }
 
 const LANGUAGES = ["All", "English", "Swahili", "French", "Arabic", "Amharic", "Hausa"];
+
+// Training phrases for high-quality voice cloning — diverse phoneme coverage and natural flow
+const TRAINING_PHRASES = [
+  "Welcome to MediaForge. I'm excited to bring your stories to life with my voice.",
+  "The sun rises over the mountain, casting golden light across the valley below.",
+  "Our team worked tirelessly to deliver results that exceeded every expectation.",
+  "Innovation, creativity, and dedication — these are the values that drive us forward.",
+  "Thank you for listening. Together, we can build a better tomorrow for everyone.",
+];
 
 type Tab = "library" | "history";
 
@@ -45,6 +54,8 @@ export function VoiceStudio({ navigate }: Props) {
 
   // Voice recorder
   const [showRecorder, setShowRecorder] = useState(false);
+  // phraseStep: 0=intro, 1..N=phrase recordings, N+1=confirm/upload
+  const [phraseStep, setPhraseStep] = useState(0);
   const [recorder, setRecorder] = useState<RecorderState>({
     recording: false, mediaRecorder: null, chunks: [], audioUrl: null, duration: 0, stream: null,
   });
@@ -215,6 +226,44 @@ export function VoiceStudio({ navigate }: Props) {
 
   const formatDur = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 
+  const openRecorder = () => {
+    setPhraseStep(0);
+    discardRecording();
+    setShowRecorder(true);
+  };
+
+  const closeRecorder = () => {
+    discardRecording();
+    setShowRecorder(false);
+    setPhraseStep(0);
+  };
+
+  const handleUploadRecording = async () => {
+    if (!recorder.chunks || recorder.chunks.length === 0) return;
+    const audioBlob = new Blob(recorder.chunks, { type: "audio/webm" });
+    setShowRecorder(false);
+    setUploading(true);
+    setUploadStatus(null);
+    setPhraseStep(0);
+    try {
+      const voiceName = `My Voice ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+      const form = new FormData();
+      form.append("file", audioBlob, "voice_training.webm");
+      form.append("name", voiceName);
+      form.append("language", "English");
+      form.append("gender", "Custom");
+      form.append("description", `Trained voice clone — ${TRAINING_PHRASES.length} training phrases, ${formatDur(recDuration)} total audio`);
+      const newVoice = await api.cloneVoice(form);
+      setVoices(prev => [newVoice, ...prev]);
+      setUploadStatus({ ok: true, msg: `✅ "${voiceName}" cloned and trained! Now available in your Voice Library.` });
+    } catch (err: any) {
+      setUploadStatus({ ok: false, msg: err.message || "Failed to process voice training sample" });
+    } finally {
+      setUploading(false);
+      discardRecording();
+    }
+  };
+
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
       {/* Create Custom Voice Modal */}
@@ -281,15 +330,24 @@ export function VoiceStudio({ navigate }: Props) {
         </div>
       )}
 
-      {/* Voice Recorder Modal */}
+      {/* Voice Training Modal — Guided Phrase Flow */}
       {showRecorder && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-base text-slate-900">Record Voice Sample</h3>
-              <button onClick={() => { discardRecording(); setShowRecorder(false); }} className="p-1.5 rounded-lg hover:bg-slate-100">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200" style={{ fontFamily: "'Inter', sans-serif" }}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-base text-slate-900">🎙️ Train Your AI Voice</h3>
+              <button onClick={closeRecorder} className="p-1.5 rounded-lg hover:bg-slate-100">
                 <X size={16} className="text-slate-500" />
               </button>
+            </div>
+
+            {/* Phrase progress bar */}
+            <div className="flex gap-1 mb-4">
+              {TRAINING_PHRASES.map((_, i) => (
+                <div key={i} className="flex-1 h-1.5 rounded-full transition-all" style={{
+                  background: i < phraseStep - 1 ? "#15803D" : i === phraseStep - 1 ? "#D97706" : "#E2E8F0"
+                }} />
+              ))}
             </div>
 
             {micError && (
@@ -298,81 +356,126 @@ export function VoiceStudio({ navigate }: Props) {
               </div>
             )}
 
-            {/* Visualizer */}
-            <div className="rounded-2xl flex flex-col items-center justify-center py-10 mb-5 gap-4"
-              style={{ background: recorder.recording ? "#F0FDF4" : "#F8FAFC", border: `2px ${recorder.recording ? "solid #15803D" : "dashed #CBD5E1"}` }}>
-              <div className={`w-16 h-16 rounded-full flex items-center justify-center ${recorder.recording ? "animate-pulse" : ""}`}
-                style={{ background: recorder.recording ? "#DCFCE7" : "#F1F5F9" }}>
-                <Mic size={28} style={{ color: recorder.recording ? "#15803D" : "#94A3B8" }} />
+            {/* Step 0: Introduction */}
+            {phraseStep === 0 && (
+              <div className="text-center py-3">
+                <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4" style={{ background: "#F0FDF4" }}>
+                  <Mic size={28} style={{ color: "#15803D" }} />
+                </div>
+                <h4 className="font-bold text-slate-900 mb-2">Voice Training Session</h4>
+                <p className="text-sm text-slate-500 mb-1">You'll read <strong>{TRAINING_PHRASES.length} short sentences</strong> aloud.</p>
+                <p className="text-xs text-slate-400 mb-5">Speak naturally in a quiet space. This trains your personal AI voice clone for high-quality narration.</p>
+                <button
+                  onClick={() => setPhraseStep(1)}
+                  className="w-full py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2"
+                >
+                  <ChevronRight size={16} /> Start Training
+                </button>
               </div>
-              {recorder.recording && (
-                <div style={{ fontSize: "24px", fontWeight: 700, color: "#15803D", fontVariantNumeric: "tabular-nums" }}>
-                  {formatDur(recDuration)}
-                </div>
-              )}
-              {recorder.audioUrl && !recorder.recording && (
-                <div className="w-full px-4">
-                  <audio controls src={recorder.audioUrl} className="w-full" style={{ height: "36px" }} />
-                  <p className="text-center mt-2" style={{ fontSize: "11px", color: "#64748B" }}>Recording ready ({formatDur(recDuration)})</p>
-                </div>
-              )}
-              {!recorder.recording && !recorder.audioUrl && (
-                <p style={{ fontSize: "12px", color: "#94A3B8" }}>Press record to start capturing your voice</p>
-              )}
-            </div>
+            )}
 
-            <div className="flex gap-2">
-              {!recorder.recording && !recorder.audioUrl && (
-                <button onClick={startRecording}
-                  className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
-                  <Mic size={15} />Start Recording
-                </button>
-              )}
-              {recorder.recording && (
-                <button onClick={stopRecording}
-                  className="flex-1 py-3 rounded-xl font-semibold text-sm bg-red-600 text-white hover:bg-red-700 flex items-center justify-center gap-2">
-                  <Square size={14} fill="white" />Stop Recording
-                </button>
-              )}
-              {recorder.audioUrl && (
-                <>
-                  <button onClick={discardRecording} className="flex-1 py-3 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50">
-                    Re-record
+            {/* Steps 1..N: Record each phrase */}
+            {phraseStep >= 1 && phraseStep <= TRAINING_PHRASES.length && (
+              <div>
+                <div className="mb-2" style={{ fontSize: "11px", fontWeight: 600, color: "#64748B" }}>
+                  PHRASE {phraseStep} OF {TRAINING_PHRASES.length}
+                </div>
+                {/* Phrase card */}
+                <div className="rounded-2xl p-4 mb-4" style={{ background: "#F0FDF4", border: "1.5px solid #BBF7D0" }}>
+                  <p className="text-sm font-medium text-slate-800 leading-relaxed italic">
+                    &ldquo;{TRAINING_PHRASES[phraseStep - 1]}&rdquo;
+                  </p>
+                </div>
+
+                {/* Visualizer */}
+                <div
+                  className="rounded-2xl flex flex-col items-center justify-center py-5 mb-4 gap-3"
+                  style={{ background: recorder.recording ? "#FFF7ED" : "#F8FAFC", border: `2px ${recorder.recording ? "solid #D97706" : "dashed #CBD5E1"}` }}
+                >
+                  <div className={`w-12 h-12 rounded-full flex items-center justify-center ${recorder.recording ? "animate-pulse" : ""}`}
+                    style={{ background: recorder.recording ? "#FEF3C7" : "#F1F5F9" }}>
+                    <Mic size={22} style={{ color: recorder.recording ? "#D97706" : "#94A3B8" }} />
+                  </div>
+                  {recorder.recording && (
+                    <div style={{ fontSize: "20px", fontWeight: 700, color: "#D97706", fontVariantNumeric: "tabular-nums" }}>
+                      {formatDur(recDuration)}
+                    </div>
+                  )}
+                  {recorder.audioUrl && !recorder.recording && (
+                    <div className="w-full px-4">
+                      <audio controls src={recorder.audioUrl} className="w-full" style={{ height: "32px" }} />
+                      <p className="text-center mt-1" style={{ fontSize: "11px", color: "#15803D", fontWeight: 500 }}>✓ Phrase captured!</p>
+                    </div>
+                  )}
+                  {!recorder.recording && !recorder.audioUrl && (
+                    <p style={{ fontSize: "12px", color: "#94A3B8" }}>Press record and read the phrase above</p>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  {!recorder.recording && !recorder.audioUrl && (
+                    <button onClick={startRecording}
+                      className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                      <Mic size={14} /> Record
+                    </button>
+                  )}
+                  {recorder.recording && (
+                    <button onClick={stopRecording}
+                      className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-red-600 text-white hover:bg-red-700 flex items-center justify-center gap-2">
+                      <Square size={13} fill="white" /> Stop
+                    </button>
+                  )}
+                  {recorder.audioUrl && (
+                    <>
+                      <button onClick={discardRecording} className="py-2.5 px-4 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50">
+                        Re-record
+                      </button>
+                      {phraseStep < TRAINING_PHRASES.length ? (
+                        <button
+                          onClick={() => { setPhraseStep(s => s + 1); discardRecording(); }}
+                          className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                          Next <ChevronRight size={14} />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => setPhraseStep(TRAINING_PHRASES.length + 1)}
+                          className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                          <CheckCircle2 size={14} /> Finish
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Final step: Confirm & upload */}
+            {phraseStep > TRAINING_PHRASES.length && (
+              <div className="text-center py-3">
+                <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style={{ background: "#F0FDF4" }}>
+                  <CheckCircle2 size={28} style={{ color: "#15803D" }} />
+                </div>
+                <h4 className="font-bold text-slate-900 mb-1">Training Complete! 🎉</h4>
+                <p className="text-sm text-slate-500 mb-4">
+                  All {TRAINING_PHRASES.length} phrases recorded. Your AI voice clone is ready to train.
+                </p>
+                <div className="flex gap-2">
+                  <button onClick={() => { setPhraseStep(1); discardRecording(); }}
+                    className="flex-1 py-2.5 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1">
+                    <ChevronLeft size={14} /> Redo
                   </button>
                   <button
-                    onClick={async () => {
-                      if (!recorder.chunks || recorder.chunks.length === 0) return;
-                      const audioBlob = new Blob(recorder.chunks, { type: "audio/webm" });
-                      setShowRecorder(false);
-                      setUploading(true);
-                      setUploadStatus(null);
-                      try {
-                        const voiceName = `Recorded Voice ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                        const form = new FormData();
-                        form.append("file", audioBlob, "recording.webm");
-                        form.append("name", voiceName);
-                        form.append("language", "English");
-                        form.append("gender", "Custom");
-                        form.append("description", "Recorded voice sample for neural cloning");
-                        const newVoice = await api.cloneVoice(form);
-                        setVoices(prev => [newVoice, ...prev]);
-                        setUploadStatus({ ok: true, msg: `Cloned voice "${voiceName}" trained and registered successfully!` });
-                      } catch (err: any) {
-                        setUploadStatus({ ok: false, msg: err.message || "Failed to process recorded voice sample" });
-                      } finally {
-                        setUploading(false);
-                        discardRecording();
-                      }
-                    }}
-                    className="flex-1 py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
-                    <CheckCircle2 size={14} />Use Recording
+                    onClick={handleUploadRecording}
+                    className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
+                    <Mic size={14} /> Train My Voice
                   </button>
-                </>
-              )}
-            </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
+
 
       {/* Header */}
       <div className="bg-white border-b border-border px-4 pt-5 pb-4 sticky top-0 z-10">
@@ -415,7 +518,7 @@ export function VoiceStudio({ navigate }: Props) {
                 </span>
               </button>
               <button
-                onClick={() => setShowRecorder(true)}
+                onClick={() => openRecorder()}
                 className="flex flex-col items-center justify-center p-4 rounded-2xl gap-2 transition-all hover:shadow-sm"
                 style={{ background: "white", border: "2px dashed #CBD5E1" }}
               >

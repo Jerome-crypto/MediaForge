@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { NavigateFn } from "../App";
 import {
-  Cpu, Key, Server, CheckCircle2, AlertCircle, RefreshCw, Zap, Sparkles, ShieldCheck, ExternalLink
+  Sparkles, Key, CheckCircle2, AlertCircle, RefreshCw, Zap, ShieldCheck,
+  ExternalLink, Share2, Plus, Trash2, Globe, Linkedin, Twitter, Facebook, Instagram, Youtube, Eye, EyeOff, UserCheck
 } from "lucide-react";
 import { api } from "../../lib/api";
+import type { SocialAccount } from "../../lib/types";
 
 interface Props {
   navigate: NavigateFn;
@@ -27,10 +29,37 @@ const PROVIDER_BASE_URLS: Record<string, string> = {
   ollama: "http://localhost:11434",
 };
 
+const PLATFORM_COLORS: Record<string, string> = {
+  linkedin: "#0077B5",
+  twitter: "#1DA1F2",
+  facebook: "#1877F2",
+  instagram: "#E1306C",
+  youtube: "#FF0000",
+};
+
+const PLATFORM_ICONS: Record<string, React.ReactNode> = {
+  linkedin: <Linkedin size={16} />,
+  twitter: <Twitter size={16} />,
+  facebook: <Facebook size={16} />,
+  instagram: <Instagram size={16} />,
+  youtube: <Youtube size={16} />,
+};
+
 export function AISettingsScreen({ navigate }: Props) {
+  const [activeTab, setActiveTab] = useState<"persona" | "engine" | "channels">("persona");
+
+  // Persona State
+  const [brandName, setBrandName] = useState(localStorage.getItem("mediaforge_brand_name") || "");
+  const [targetAudience, setTargetAudience] = useState(localStorage.getItem("mediaforge_target_audience") || "General Public & Social Followers");
+  const [brandTone, setBrandTone] = useState(localStorage.getItem("mediaforge_brand_tone") || "Inspirational & Engaging");
+  const [captionStyle, setCaptionStyle] = useState(localStorage.getItem("mediaforge_caption_style") || "Clean Subtitles (Yellow/White)");
+  const [personaSaved, setPersonaSaved] = useState(false);
+
+  // Engine State
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [providerType, setProviderType] = useState("groq");
   const [apiKey, setApiKey] = useState("");
@@ -42,12 +71,21 @@ export function AISettingsScreen({ navigate }: Props) {
 
   const [availableProviders, setAvailableProviders] = useState<{ id: string; name: string; badge: string }[]>([]);
   const [presetModels, setPresetModels] = useState<Record<string, string[]>>({});
-
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
+  // Social Channels State
+  const [socialAccounts, setSocialAccounts] = useState<SocialAccount[]>([]);
+  const [loadingSocial, setLoadingSocial] = useState(true);
+  const [showConnectModal, setShowConnectModal] = useState(false);
+  const [connectPlatform, setConnectPlatform] = useState("linkedin");
+  const [connectHandle, setConnectHandle] = useState("");
+  const [connectingSocial, setConnectingSocial] = useState(false);
+  const [socialError, setSocialError] = useState("");
+
   useEffect(() => {
     loadSettings();
+    loadSocialAccounts();
   }, []);
 
   const loadSettings = async () => {
@@ -68,6 +106,27 @@ export function AISettingsScreen({ navigate }: Props) {
     }
   };
 
+  const loadSocialAccounts = async () => {
+    setLoadingSocial(true);
+    try {
+      const res = await api.listSocialAccounts();
+      setSocialAccounts(res.items || []);
+    } catch {
+      setSocialAccounts([]);
+    } finally {
+      setLoadingSocial(false);
+    }
+  };
+
+  const handleSavePersona = () => {
+    localStorage.setItem("mediaforge_brand_name", brandName);
+    localStorage.setItem("mediaforge_target_audience", targetAudience);
+    localStorage.setItem("mediaforge_brand_tone", brandTone);
+    localStorage.setItem("mediaforge_caption_style", captionStyle);
+    setPersonaSaved(true);
+    setTimeout(() => setPersonaSaved(false), 2500);
+  };
+
   const handleProviderChange = (newProvider: string) => {
     setProviderType(newProvider);
     setTestResult(null);
@@ -78,7 +137,7 @@ export function AISettingsScreen({ navigate }: Props) {
     if (models.length > 0) setModel(models[0]);
   };
 
-  const handleSave = async () => {
+  const handleSaveEngine = async () => {
     setSaving(true);
     setSaveMessage(null);
     setTestResult(null);
@@ -93,7 +152,7 @@ export function AISettingsScreen({ navigate }: Props) {
         updateData.llm_api_key = apiKey.trim();
       }
       await api.updateAISettings(updateData);
-      setSaveMessage("✅ AI Configuration saved and persisted successfully!");
+      setSaveMessage("✅ AI Engine preferences saved successfully!");
       setHasApiKey(hasApiKey || Boolean(apiKey.trim()));
       setApiKey("");
     } catch (err: any) {
@@ -116,420 +175,494 @@ export function AISettingsScreen({ navigate }: Props) {
     }
   };
 
-  const currentModels = presetModels[providerType] || [];
+  const handleConnectSocial = async () => {
+    if (!connectHandle.trim()) return;
+    setConnectingSocial(true);
+    setSocialError("");
+    try {
+      const handle = connectHandle.trim().startsWith("@") ? connectHandle.trim() : `@${connectHandle.trim()}`;
+      const newAcc = await api.connectSocialAccount(connectPlatform, handle);
+      setSocialAccounts(prev => [newAcc, ...prev]);
+      setConnectHandle("");
+      setShowConnectModal(false);
+    } catch (err: any) {
+      setSocialError(err.message || "Failed to connect channel");
+    } finally {
+      setConnectingSocial(false);
+    }
+  };
+
+  const handleDisconnectSocial = async (id: string) => {
+    try {
+      await api.disconnectSocialAccount(id);
+      setSocialAccounts(prev => prev.filter(a => a.id !== id));
+    } catch (err: any) {
+      alert("Failed to disconnect: " + err.message);
+    }
+  };
+
   const providerHelp = PROVIDER_HELP[providerType];
 
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
-      {/* Header */}
-      <div className="bg-white border-b border-border px-6 py-5 flex items-center justify-between">
+      {/* Top Header */}
+      <div className="bg-white border-b border-slate-200 px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Cpu size={22} style={{ color: "#15803D" }} />
-            <h1 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A" }}>AI Engine Settings</h1>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+              <Sparkles size={20} />
+            </div>
+            <div>
+              <h1 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A" }}>AI & Publishing Settings</h1>
+              <p style={{ fontSize: "13px", color: "#64748B", marginTop: "1px" }}>
+                Configure your content persona, AI engine preferences, and publishing channels.
+              </p>
+            </div>
           </div>
-          <p style={{ fontSize: "13px", color: "#64748B", marginTop: "2px" }}>
-            Configure AI providers. Settings are persisted between sessions.
-          </p>
         </div>
-        <button
-          onClick={loadSettings}
-          className="p-2 rounded-xl border border-border hover:bg-slate-50 transition-all text-slate-600"
-          title="Refresh Settings"
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-        </button>
+
+        {/* Navigation Tabs */}
+        <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+          <button
+            onClick={() => setActiveTab("persona")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              activeTab === "persona" ? "bg-white text-emerald-800 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <UserCheck size={14} /> Brand & Persona
+          </button>
+          <button
+            onClick={() => setActiveTab("engine")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              activeTab === "engine" ? "bg-white text-emerald-800 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Zap size={14} /> AI Engine
+          </button>
+          <button
+            onClick={() => setActiveTab("channels")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              activeTab === "channels" ? "bg-white text-emerald-800 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Share2 size={14} /> Social Channels
+          </button>
+        </div>
       </div>
 
+      {/* Main Body Content */}
       <div className="flex-1 overflow-y-auto px-6 py-6 max-w-4xl">
 
-        {/* Current status banner */}
-        {hasApiKey && (
-          <div className="rounded-2xl p-4 mb-6 border flex items-start gap-3" style={{ background: "#F0FDF4", borderColor: "#BBF7D0" }}>
-            <ShieldCheck size={18} style={{ color: "#15803D" }} className="mt-0.5 shrink-0" />
-            <div>
-              <div style={{ fontWeight: 600, fontSize: "13px", color: "#166534" }}>
-                Active API Key Configured ({providerType.charAt(0).toUpperCase() + providerType.slice(1)})
-              </div>
-              <div style={{ fontSize: "12px", color: "#15803D", marginTop: "2px" }}>
-                Your AI settings are saved and will persist across restarts. Change provider below to switch.
-              </div>
-            </div>
-          </div>
-        )}
+        {/* ── TAB 1: BRAND & PERSONA ────────────────────────────────────────── */}
+        {activeTab === "persona" && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+              <h2 className="text-base font-bold text-slate-900 mb-1 flex items-center gap-2">
+                <span>✨</span> Content Persona & Brand Voice
+              </h2>
+              <p className="text-xs text-slate-500 mb-6">
+                MediaForge tailors your generated scripts, podcasts, articles, and social posts to match your unique brand identity.
+              </p>
 
-        {/* Provider Setup Guide Banner */}
-        {providerHelp && (
-          <div className="rounded-2xl p-4 mb-6 border" style={{ background: "#FAFFF7", borderColor: "#D1FAE5" }}>
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style={{ background: "#DCFCE7" }}>
-                <Zap size={18} style={{ color: "#15803D" }} />
-              </div>
-              <div className="flex-1">
-                <div style={{ fontWeight: 600, fontSize: "14px", color: "#166534" }}>
-                  Setup Guide: {availableProviders.find(p => p.id === providerType)?.name || providerType}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                    Brand / Channel Name
+                  </label>
+                  <input
+                    value={brandName}
+                    onChange={e => setBrandName(e.target.value)}
+                    placeholder="e.g. Impact Media Lab, Global Hope Podcast, Tech Vision"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+                  />
                 </div>
-                <div style={{ fontSize: "12px", color: "#15803D", marginTop: "2px", lineHeight: "1.5" }}>
-                  {providerHelp.hint}
-                  {providerHelp.url && (
-                    <> — <a href={providerHelp.url} target="_blank" rel="noreferrer"
-                      className="underline font-semibold inline-flex items-center gap-0.5">
-                      {providerHelp.label} <ExternalLink size={11} />
-                    </a></>
-                  )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                    Target Audience
+                  </label>
+                  <input
+                    value={targetAudience}
+                    onChange={e => setTargetAudience(e.target.value)}
+                    placeholder="e.g. Community Donors, Youth Learners, Tech Executives"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                    Brand Tone & Voice Style
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {[
+                      "Inspirational & Engaging",
+                      "Professional & Authoritative",
+                      "Warm Storyteller",
+                      "Direct & Bold",
+                      "Educational & Clear",
+                      "Community Impact"
+                    ].map(tone => (
+                      <button
+                        key={tone}
+                        onClick={() => setBrandTone(tone)}
+                        className={`p-3 rounded-xl text-left border text-xs font-medium transition-all ${
+                          brandTone === tone
+                            ? "bg-emerald-50 border-emerald-600 text-emerald-800 font-semibold"
+                            : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {tone}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                    Video Caption & Subtitle Style
+                  </label>
+                  <select
+                    value={captionStyle}
+                    onChange={e => setCaptionStyle(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+                  >
+                    <option value="Clean Subtitles (Yellow/White)">Clean Subtitles (Yellow / White)</option>
+                    <option value="Bold Animated Word-by-Word">Bold Animated Word-by-Word (Reels Style)</option>
+                    <option value="Minimalist Lower-Third">Minimalist Lower-Third</option>
+                    <option value="High-Contrast Dark Box">High-Contrast Dark Box</option>
+                  </select>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
 
-        {/* Provider Selection */}
-        <div className="bg-white rounded-2xl p-5 mb-6 border border-slate-200 shadow-sm">
-          <label style={{ fontSize: "12px", fontWeight: 700, color: "#475569", letterSpacing: "0.05em" }} className="block mb-3">
-            1. SELECT AI PROVIDER
-          </label>
+              {personaSaved && (
+                <div className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2">
+                  <CheckCircle2 size={16} className="text-emerald-600" />
+                  <span>Brand Persona preferences saved!</span>
+                </div>
+              )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {availableProviders.map((p) => {
-              const selected = providerType === p.id;
-              return (
+              <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
                 <button
-                  key={p.id}
-                  onClick={() => handleProviderChange(p.id)}
-                  className="flex items-center justify-between p-4 rounded-xl text-left border transition-all"
-                  style={{
-                    background: selected ? "#F0FDF4" : "white",
-                    borderColor: selected ? "#15803D" : "#E2E8F0",
-                    borderWidth: selected ? "2px" : "1px",
-                  }}
+                  onClick={handleSavePersona}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md transition-all flex items-center gap-2"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ background: selected ? "#DCFCE7" : "#F8FAFC" }}>
-                      <Server size={18} style={{ color: selected ? "#15803D" : "#64748B" }} />
+                  <Sparkles size={14} /> Save Brand Persona
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── TAB 2: AI ENGINE & PROVIDER ───────────────────────────────────── */}
+        {activeTab === "engine" && (
+          <div className="space-y-6">
+            {/* Health status banner */}
+            {hasApiKey && (
+              <div className="rounded-2xl p-4 border flex items-start gap-3 bg-emerald-50 border-emerald-200">
+                <ShieldCheck size={20} className="text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-sm text-emerald-900">
+                    AI Engine Ready ({providerType.toUpperCase()})
+                  </div>
+                  <div className="text-xs text-emerald-700 mt-0.5">
+                    Your AI configuration is active and will persist across restarts.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Provider Guide Banner */}
+            {providerHelp && (
+              <div className="rounded-2xl p-4 border bg-slate-900 text-slate-100 border-slate-800">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                    <Zap size={16} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="font-semibold text-sm text-white">
+                      AI Provider: {availableProviders.find(p => p.id === providerType)?.name || providerType}
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>{p.name}</div>
-                      <div style={{ fontSize: "11px", color: "#64748B" }}>
-                        {p.id === "ollama" ? "Local Docker / GPU" : p.id === "grok" ? "xAI OpenAI-compatible API" : "Cloud API"}
-                      </div>
+                    <div className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      {providerHelp.hint}
+                      {providerHelp.url && (
+                        <> — <a href={providerHelp.url} target="_blank" rel="noreferrer" className="text-emerald-400 underline font-semibold inline-flex items-center gap-0.5">
+                          {providerHelp.label} <ExternalLink size={10} />
+                        </a></>
+                      )}
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold"
-                    style={{ background: selected ? "#15803D" : "#F1F5F9", color: selected ? "white" : "#475569" }}>
-                    {p.badge}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Credentials & Endpoint */}
-        <div className="bg-white rounded-2xl p-5 mb-6 border border-slate-200 shadow-sm">
-          <label style={{ fontSize: "12px", fontWeight: 700, color: "#475569", letterSpacing: "0.05em" }} className="block mb-3">
-            2. API CREDENTIALS & ENDPOINT
-          </label>
-
-          {providerType !== "ollama" && (
-            <div className="mb-4">
-              <div className="flex items-center justify-between mb-1.5">
-                <label style={{ fontSize: "13px", fontWeight: 600, color: "#1E293B" }} className="flex items-center gap-1.5">
-                  <Key size={15} className="text-slate-500" /> API Key
-                </label>
-                {hasApiKey && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                    <ShieldCheck size={12} /> Active Key Configured
-                  </span>
-                )}
+                </div>
               </div>
-              <div className="relative">
-                <input
-                  type={showKey ? "text" : "password"}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={hasApiKey
-                    ? "•••••••••••••••••• (Leave blank to keep current key)"
-                    : providerType === "grok"
-                    ? "Enter xAI key (xai-...)"
-                    : providerType === "groq"
-                    ? "Enter Groq key (gsk_...)"
-                    : providerType === "openai"
-                    ? "Enter OpenAI key (sk-...)"
-                    : "Enter API key"}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 pr-20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey(!showKey)}
-                  className="absolute right-2 top-2 px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 bg-slate-100 rounded-lg"
-                >
-                  {showKey ? "Hide" : "Show"}
-                </button>
+            )}
+
+            {/* Provider Selection */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-3">
+                1. Select Preferred AI Engine
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {availableProviders.map(p => {
+                  const isSelected = providerType === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => handleProviderChange(p.id)}
+                      className={`p-4 rounded-xl text-left border transition-all flex items-center justify-between ${
+                        isSelected
+                          ? "bg-emerald-50 border-emerald-600 text-emerald-900 font-semibold"
+                          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-bold">{p.name}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{p.badge}</div>
+                      </div>
+                      {isSelected && <CheckCircle2 size={16} className="text-emerald-600" />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          )}
 
-          <div className="mb-4">
-            <label style={{ fontSize: "13px", fontWeight: 600, color: "#1E293B" }} className="block mb-1.5">
-              API Base Endpoint URL
-            </label>
-            <input
-              type="text"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
+            {/* API Key Input */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
+                2. API Key Configuration
+              </label>
+              <div>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    value={apiKey}
+                    onChange={e => setApiKey(e.target.value)}
+                    placeholder={hasApiKey ? "•••••••••••••••••••••••• (Key Configured — enter new to replace)" : "Enter API Key"}
+                    className="w-full px-4 py-2.5 pr-10 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey(!showKey)}
+                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+                  >
+                    {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Your keys are encrypted locally and never shared publicly.
+                </p>
+              </div>
 
-          <div>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: "#1E293B" }} className="block mb-1.5 flex items-center justify-between">
-              <span>Target Model</span>
-              <Sparkles size={14} className="text-amber-500" />
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
-              {currentModels.length > 0 && (
-                <select
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50 text-slate-700 focus:outline-none"
+              {/* Advanced toggle */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1"
                 >
-                  <option value="" disabled>Preset Models…</option>
-                  {currentModels.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
+                  {showAdvanced ? "Hide Advanced Options" : "Show Advanced Options (Base URL & Model Name)"}
+                </button>
+
+                {showAdvanced && (
+                  <div className="mt-3 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Base URL</label>
+                      <input
+                        value={baseUrl}
+                        onChange={e => setBaseUrl(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Model Name</label>
+                      <input
+                        value={model}
+                        onChange={e => setModel(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {saveMessage && (
+                <div className={`p-3 rounded-xl text-xs font-semibold border ${
+                  saveMessage.includes("✅") ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-800"
+                }`}>
+                  {saveMessage}
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={handleSaveEngine}
+                  disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {saving ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                  <span>Save AI Configuration</span>
+                </button>
+                <button
+                  onClick={handleTestConnection}
+                  disabled={testing}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-all flex items-center gap-2 disabled:opacity-50"
+                >
+                  {testing ? <RefreshCw size={14} className="animate-spin" /> : <Zap size={14} />}
+                  <span>Test Health</span>
+                </button>
+              </div>
+
+              {testResult && (
+                <div className={`p-3.5 rounded-xl border text-xs ${
+                  testResult.success ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-red-50 border-red-200 text-red-900"
+                }`}>
+                  <div className="font-bold mb-1">{testResult.success ? "✅ Connection Successful!" : "❌ Connection Failed"}</div>
+                  <div className="text-[11px] leading-relaxed">{testResult.message}</div>
+                </div>
               )}
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Speech-To-Text Option */}
-        <div className="bg-white rounded-2xl p-5 mb-6 border border-slate-200 shadow-sm">
-          <label style={{ fontSize: "12px", fontWeight: 700, color: "#475569", letterSpacing: "0.05em" }} className="block mb-3">
-            3. SPEECH-TO-TEXT TRANSCRIPTION ENGINE
-          </label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <button
-              onClick={() => setWhisperProvider("groq")}
-              className="p-4 rounded-xl border text-left flex items-start gap-3 transition-all"
-              style={{
-                background: whisperProvider === "groq" ? "#F0FDF4" : "white",
-                borderColor: whisperProvider === "groq" ? "#15803D" : "#E2E8F0",
-                borderWidth: whisperProvider === "groq" ? "2px" : "1px",
-              }}
-            >
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: whisperProvider === "groq" ? "#DCFCE7" : "#F8FAFC" }}>
-                <Zap size={16} style={{ color: whisperProvider === "groq" ? "#15803D" : "#64748B" }} />
+        {/* ── TAB 3: CONNECTED CHANNELS ─────────────────────────────────────── */}
+        {activeTab === "channels" && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Share2 size={18} className="text-emerald-700" />
+                    Connected Social Channels & Accounts
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Connect your brand handles to publish generated clips, posts, and podcasts directly.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowConnectModal(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md transition-all flex items-center gap-1.5"
+                >
+                  <Plus size={14} /> Connect Channel
+                </button>
               </div>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>Groq Cloud Whisper API (Fast & Free)</div>
-                <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>Transcribes 10-minute audio in ~2 seconds. Zero RAM usage.</div>
-              </div>
-            </button>
 
-            <button
-              onClick={() => setWhisperProvider("local")}
-              className="p-4 rounded-xl border text-left flex items-start gap-3 transition-all"
-              style={{
-                background: whisperProvider === "local" ? "#F0FDF4" : "white",
-                borderColor: whisperProvider === "local" ? "#15803D" : "#E2E8F0",
-                borderWidth: whisperProvider === "local" ? "2px" : "1px",
-              }}
-            >
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: whisperProvider === "local" ? "#DCFCE7" : "#F8FAFC" }}>
-                <Server size={16} style={{ color: whisperProvider === "local" ? "#15803D" : "#64748B" }} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>Local faster-whisper</div>
-                <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>Runs C++ model locally on host machine. Requires CPU/GPU.</div>
-              </div>
-            </button>
-          </div>
-        </div>
+              {loadingSocial ? (
+                <div className="py-8 text-center text-xs text-slate-400">Loading connected accounts…</div>
+              ) : socialAccounts.length === 0 ? (
+                <div className="py-10 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+                  <Share2 size={32} className="mx-auto text-slate-300 mb-2" />
+                  <div className="text-xs font-bold text-slate-700">No Channels Connected Yet</div>
+                  <div className="text-[11px] text-slate-500 mt-1 mb-4">
+                    Connect LinkedIn, X (Twitter), YouTube, Facebook, or Instagram to publish in 1-click.
+                  </div>
+                  <button
+                    onClick={() => setShowConnectModal(true)}
+                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} /> Connect Your First Channel
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {socialAccounts.map(acc => {
+                    const color = PLATFORM_COLORS[acc.platform] || "#15803D";
+                    const icon = PLATFORM_ICONS[acc.platform] || <Globe size={16} />;
+                    return (
+                      <div
+                        key={acc.id}
+                        className="p-4 rounded-xl border border-slate-200 bg-white flex items-center justify-between shadow-xs hover:border-slate-300 transition-all"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold shrink-0"
+                            style={{ background: color }}
+                          >
+                            {icon}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-slate-900">{acc.account_name || acc.platform_user_id}</div>
+                            <div className="text-[11px] text-slate-500 capitalize">{acc.platform} Account</div>
+                            <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                              <CheckCircle2 size={10} /> Active & Ready
+                            </div>
+                          </div>
+                        </div>
 
-        {/* Save & Test buttons */}
-        {saveMessage && (
-          <div className={`p-4 rounded-2xl mb-4 text-sm font-medium border ${saveMessage.includes("❌") ? "bg-red-50 text-red-800 border-red-200" : "bg-emerald-50 text-emerald-800 border-emerald-200"}`}>
-            {saveMessage}
+                        <button
+                          onClick={() => handleDisconnectSocial(acc.id)}
+                          className="p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition-all"
+                          title="Disconnect Account"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        {testResult && (
-          <div className={`p-4 rounded-2xl mb-4 border flex items-start gap-3 ${testResult.success ? "bg-emerald-50 text-emerald-900 border-emerald-200" : "bg-red-50 text-red-900 border-red-200"}`}>
-            {testResult.success ? <CheckCircle2 size={20} className="text-emerald-600 shrink-0 mt-0.5" /> : <AlertCircle size={20} className="text-red-600 shrink-0 mt-0.5" />}
-            <div>
-              <div className="font-semibold text-sm">{testResult.success ? "Connection Verified!" : "Connection Failed"}</div>
-              <div className="text-xs mt-0.5 opacity-90">{testResult.message}</div>
-            </div>
-          </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-all shadow-sm disabled:opacity-50"
-          >
-            {saving ? "Saving Configuration…" : "Save AI Settings"}
-          </button>
-
-          <button
-            onClick={handleTestConnection}
-            disabled={testing}
-            className="px-5 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-all shadow-sm flex items-center gap-2 disabled:opacity-50"
-          >
-            {testing ? (
-              <><RefreshCw size={16} className="animate-spin text-slate-500" /> Testing Connection…</>
-            ) : (
-              <><CheckCircle2 size={16} className="text-emerald-600" /> Test AI Connection</>
-            )}
-          </button>
-        </div>
-
-        {/* ── Social Media Developer OAuth App Keys ────────────────── */}
-        <div style={{ marginTop: "36px", paddingTop: "28px", borderTop: "1px solid #E2E8F0" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
-            <div style={{ width: "36px", height: "36px", background: "linear-gradient(135deg, #1877F2, #E1306C)", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <ShieldCheck size={18} color="white" />
-            </div>
-            <div>
-              <h2 style={{ fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>Social Media Developer OAuth Keys</h2>
-              <p style={{ fontSize: "12px", color: "#64748B" }}>Enter your official developer app credentials to enable automatic real social media publishing.</p>
-            </div>
-          </div>
-
-          <div style={{ padding: "14px", background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: "12px", marginBottom: "20px", fontSize: "12px", color: "#166534", lineHeight: "1.6" }}>
-            🔐 These credentials allow MediaForge to post directly on users' behalf via official OAuth. Keys are stored encrypted in the backend — never exposed to the frontend.
-          </div>
-
-          {/* LinkedIn App */}
-          <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-              <div style={{ width: "24px", height: "24px", background: "#0077B5", borderRadius: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Key size={12} color="white" />
-              </div>
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>LinkedIn Developer App</span>
-              <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#0077B5", marginLeft: "auto", display: "flex", alignItems: "center", gap: "3px" }}>
-                developers.linkedin.com <ExternalLink size={10} />
-              </a>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Client ID</label>
-                <input type="text" placeholder="86abc123xyz..." style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Client Secret</label>
-                <input type="password" placeholder="••••••••••••••••" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-            </div>
-          </div>
-
-          {/* X / Twitter App */}
-          <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-              <div style={{ width: "24px", height: "24px", background: "#000000", borderRadius: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Key size={12} color="white" />
-              </div>
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>X (Twitter) Developer App</span>
-              <a href="https://developer.twitter.com/en/portal/dashboard" target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#1DA1F2", marginLeft: "auto", display: "flex", alignItems: "center", gap: "3px" }}>
-                developer.twitter.com <ExternalLink size={10} />
-              </a>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>OAuth 2.0 Client ID</label>
-                <input type="text" placeholder="abc123xyz..." style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Client Secret</label>
-                <input type="password" placeholder="••••••••••••••••" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-            </div>
-          </div>
-
-          {/* Facebook App */}
-          <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-              <div style={{ width: "24px", height: "24px", background: "#1877F2", borderRadius: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Key size={12} color="white" />
-              </div>
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>Facebook App (Pages API)</span>
-              <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#1877F2", marginLeft: "auto", display: "flex", alignItems: "center", gap: "3px" }}>
-                developers.facebook.com <ExternalLink size={10} />
-              </a>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>App ID</label>
-                <input type="text" placeholder="1234567890..." style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>App Secret</label>
-                <input type="password" placeholder="••••••••••••••••" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-            </div>
-          </div>
-
-          {/* Instagram App */}
-          <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-              <div style={{ width: "24px", height: "24px", background: "linear-gradient(135deg, #E1306C, #833AB4)", borderRadius: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Key size={12} color="white" />
-              </div>
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>Instagram Business App</span>
-              <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#E1306C", marginLeft: "auto", display: "flex", alignItems: "center", gap: "3px" }}>
-                developers.facebook.com <ExternalLink size={10} />
-              </a>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>App ID</label>
-                <input type="text" placeholder="1234567890..." style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>App Secret</label>
-                <input type="password" placeholder="••••••••••••••••" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-            </div>
-          </div>
-
-          {/* YouTube / Google App */}
-          <div style={{ marginBottom: "20px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
-              <div style={{ width: "24px", height: "24px", background: "#FF0000", borderRadius: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Key size={12} color="white" />
-              </div>
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>Google / YouTube Data API v3</span>
-              <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "#FF0000", marginLeft: "auto", display: "flex", alignItems: "center", gap: "3px" }}>
-                console.cloud.google.com <ExternalLink size={10} />
-              </a>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>OAuth 2.0 Client ID</label>
-                <input type="text" placeholder="123456-abc.apps.googleusercontent.com" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Client Secret</label>
-                <input type="password" placeholder="••••••••••••••••" style={{ width: "100%", padding: "8px 12px", border: "1px solid #D1D5DB", borderRadius: "8px", fontSize: "12px", background: "#F9FAFB", boxSizing: "border-box" }} />
-              </div>
-            </div>
-          </div>
-
-          <button
-            style={{ padding: "10px 20px", background: "linear-gradient(135deg, #0077B5, #1877F2, #E1306C, #FF0000)", backgroundSize: "300% 100%", border: "none", borderRadius: "10px", color: "white", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
-          >
-            Save Social OAuth Keys
-          </button>
-        </div>
       </div>
+
+      {/* Connect Social Account Modal */}
+      {showConnectModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-base text-slate-900">Connect Social Channel</h3>
+              <button onClick={() => setShowConnectModal(false)} className="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Platform</label>
+              <select
+                value={connectPlatform}
+                onChange={e => setConnectPlatform(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+              >
+                <option value="linkedin">LinkedIn</option>
+                <option value="twitter">X (Twitter)</option>
+                <option value="youtube">YouTube</option>
+                <option value="facebook">Facebook</option>
+                <option value="instagram">Instagram</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Channel / Handle Name</label>
+              <input
+                value={connectHandle}
+                onChange={e => setConnectHandle(e.target.value)}
+                placeholder="e.g. @mybrand, MediaForge Inc"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            {socialError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                {socialError}
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setShowConnectModal(false)}
+                className="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConnectSocial}
+                disabled={connectingSocial || !connectHandle.trim()}
+                className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {connectingSocial ? "Connecting…" : "Connect Channel"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

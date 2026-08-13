@@ -12,23 +12,38 @@
       html, body { height: 100%; margin: 0; font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
       #root { height: 100%; }
 
-      /* ── Google Translate banner suppression ────────────────────────────── */
-      /* Hide the floating Google bar that GT injects at the top of the page  */
+      /* ── Google Translate Banner Suppression ────────────────────────────── */
       .goog-te-banner-frame,
       .goog-te-balloon-frame,
       #goog-gt-tt,
       .goog-te-menu-value:focus,
-      .goog-logo-link { display: none !important; }
-      body { top: 0 !important; }
-      iframe.goog-te-banner-frame { display: none !important; }
-      /* Hide the select widget itself (we drive it via JS) */
-      #google_translate_element { display: none !important; }
+      .goog-logo-link,
+      .skiptranslate,
+      .VIpgJd-y65n-U4352-bRf2Ze,
+      .VIpgJd-ZT2df-O2th2e,
+      iframe[class*="goog-te"],
+      iframe[id*="goog-gt"] {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+        width: 0 !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+      body {
+        top: 0px !important;
+        position: static !important;
+        min-height: 100% !important;
+      }
+      #google_translate_element {
+        display: none !important;
+      }
     </style>
   </head>
   <body>
     <div id="root"></div>
 
-    <!-- Google Translate hidden widget (required for GT to initialise) -->
+    <!-- Google Translate hidden widget -->
     <div id="google_translate_element"></div>
 
     <script type="text/javascript">
@@ -37,25 +52,56 @@
           { pageLanguage: 'en', autoDisplay: false },
           'google_translate_element'
         );
+        // Automatically restore saved language on GT script init
+        var savedCode = localStorage.getItem('mediaforge_lang_code');
+        if (savedCode && savedCode !== 'en') {
+          setTimeout(function() {
+            window.doGTranslate('en|' + savedCode);
+          }, 300);
+        }
       }
 
       /**
-       * Programmatically switch language.
-       * combo should be "en|fr", "en|sw", etc.
-       * Mirrors what GT's own widget does when the <select> changes.
+       * Programmatically switch language via Google Translate.
+       * combo = "en|fr", "en|sw", etc.
        */
       window.doGTranslate = function(combo) {
-        if (window.google && window.google.translate) {
+        if (!combo) return;
+        var parts = combo.split('|');
+        var targetLang = parts[1] || 'en';
+
+        // Persist language code in localStorage
+        localStorage.setItem('mediaforge_lang_code', targetLang);
+
+        // Set the googtrans cookie for persistence across page loads and routes
+        var expiry = new Date();
+        expiry.setFullYear(expiry.getFullYear() + 1);
+        document.cookie = 'googtrans=/en/' + targetLang + '; expires=' + expiry.toUTCString() + '; path=/; domain=' + window.location.hostname;
+        document.cookie = 'googtrans=/en/' + targetLang + '; expires=' + expiry.toUTCString() + '; path=/';
+
+        var attempts = 0;
+        function tryTranslate() {
           var sel = document.querySelector('#google_translate_element select');
           if (sel) {
-            var lang = combo.split('|')[1];
-            sel.value = lang;
-            // Fire a change event so GT actually applies the translation
-            var event = document.createEvent('HTMLEvents');
-            event.initEvent('change', true, true);
-            sel.dispatchEvent(event);
+            sel.value = targetLang;
+            var evt = document.createEvent('HTMLEvents');
+            evt.initEvent('change', true, true);
+            sel.dispatchEvent(evt);
+          } else if (attempts < 25) {
+            attempts++;
+            setTimeout(tryTranslate, 150);
           }
         }
+        tryTranslate();
+      };
+
+      /** Restore English by clearing googtrans cookie and reloading */
+      window.restoreEnglish = function() {
+        localStorage.setItem('mediaforge_lang_code', 'en');
+        localStorage.setItem('mediaforge_lang', 'English');
+        document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=' + window.location.hostname;
+        document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/';
+        window.location.reload();
       };
     </script>
     <script

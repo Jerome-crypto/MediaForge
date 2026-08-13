@@ -11,6 +11,7 @@ import { api } from "../../lib/api";
 declare global {
   interface Window {
     doGTranslate?: (combo: string) => void;
+    restoreEnglish?: () => void;
   }
 }
 
@@ -42,16 +43,9 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
   const handleLanguageChange = (label: string, code: string) => {
     setLang(label);
     localStorage.setItem("mediaforge_lang", label);
+    localStorage.setItem("mediaforge_lang_code", code);
     if (code === "en") {
-      // Restore to original English — reload clears GT cookie
-      const gtCookie = document.cookie
-        .split("; ")
-        .find(row => row.startsWith("googtrans="));
-      if (gtCookie) {
-        document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-        document.cookie = "googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=" + location.hostname;
-        window.location.reload();
-      }
+      window.restoreEnglish?.();
     } else {
       window.doGTranslate?.(`en|${code}`);
     }

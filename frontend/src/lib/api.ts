@@ -433,17 +433,26 @@ export const api = {
     return request(`/social/publications/${publicationId}`, { method: "DELETE" });
   },
 
-  listVideoEditPresets(): Promise<{ items: Array<{ id: string; name: string; description: string; target_aspect_ratio: string; remove_silence: boolean; color_grade: string }>; total: number }> {
+  listVideoEditPresets(): Promise<{ presets: Array<{ name: string; display_name: string; description: string; default_aspect_ratio: string; target_lufs: number }> }> {
     return request("/videos/ai-edit/presets");
   },
 
   startAIEdit(payload: {
     asset_id: string;
-    preset_name?: string;
+    preset: string;
+    remove_silences?: boolean;
+    apply_bg_blur?: boolean;
     target_aspect_ratio?: string;
-    remove_silence?: boolean;
-    color_grade?: string;
-  }): Promise<{ job_id: string; status: string; progress: number; message: string }> {
+    brand_caption_colour?: string;
+  }): Promise<{
+    job_id: string;
+    status: string;
+    preset: string;
+    progress_percent: number;
+    edited_asset_id?: string;
+    download_url?: string;
+    error_message?: string;
+  }> {
     return request("/videos/ai-edit", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -452,13 +461,15 @@ export const api = {
 
   getAIEditJob(jobId: string): Promise<{
     job_id: string;
-    asset_id: string;
     status: string;
-    progress: number;
-    message: string;
-    output_asset_id?: string;
-    output_download_url?: string;
-    error_detail?: string;
+    preset: string;
+    progress_percent: number;
+    edited_asset_id?: string;
+    download_url?: string;
+    processing_seconds?: number;
+    silences_removed?: number;
+    captions_generated?: number;
+    error_message?: string;
   }> {
     return request(`/videos/ai-edit/${jobId}`);
   },
@@ -478,10 +489,32 @@ export const api = {
     return request(`/voices/${voiceId}/preview`, { method: "POST" });
   },
 
-  generateNarration(payload: { project_id: string; voice_id: string; text: string }): Promise<any> {
+  generateNarration(payload: {
+    project_id: string;
+    voice_id: string;
+    source_type?: string;
+    narration_style?: string;
+    custom_text?: string;
+    story_id?: string | null;
+    podcast_id?: string | null;
+    generated_content_id?: string | null;
+    output_formats?: string[];
+    background?: boolean;
+  }): Promise<any> {
     return request("/narration/generate", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        project_id: payload.project_id,
+        voice_id: payload.voice_id,
+        source_type: payload.source_type || "custom_text",
+        narration_style: payload.narration_style || "normal",
+        custom_text: payload.custom_text || null,
+        story_id: payload.story_id || null,
+        podcast_id: payload.podcast_id || null,
+        generated_content_id: payload.generated_content_id || null,
+        output_formats: payload.output_formats || ["wav", "mp3"],
+        background: payload.background ?? true,
+      }),
     });
   },
 

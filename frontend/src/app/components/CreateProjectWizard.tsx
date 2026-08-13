@@ -135,10 +135,19 @@ export function CreateProjectWizard({ navigate, params }: Props) {
     setSubmitting(true);
     setSubmitError("");
     try {
-      // 1. Create project record in backend
+      const fullDescription = [
+        description,
+        goal ? `Goal: ${goal}` : "",
+        audience ? `Target Audience: ${audience}` : "",
+        selectedStyle ? `Style: ${selectedStyle}` : "",
+        selectedVoice ? `Voice: ${selectedVoice}` : "",
+        selectedType ? `Content Type: ${selectedType}` : "",
+      ].filter(Boolean).join(" | ");
+
+      // 1. Create project record in backend with full context
       const project = await api.createProject(
         projectName || "Untitled Project",
-        description || `${selectedType} project created with MediaForge`
+        fullDescription || `${selectedType || "MediaForge"} project created with MediaForge`
       );
 
       // 2. Upload files to the project (in parallel)
@@ -148,7 +157,7 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         );
       }
 
-      // 3. Navigate to generation screen WITH real projectId
+      // 3. Navigate to generation screen WITH real projectId and inputs
       navigate("generating", {
         projectId: project.id,
         projectName: project.title,

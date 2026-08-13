@@ -5,16 +5,26 @@ import { api } from "../../lib/api";
 
 interface Props {
   navigate: NavigateFn;
-  params?: { projectId?: string; projectName?: string; outputs?: string[] };
+  params?: {
+    projectId?: string;
+    projectName?: string;
+    outputs?: string[];
+    goal?: string;
+    audience?: string;
+    style?: string;
+    voice?: string;
+    contentType?: string;
+  };
 }
 
 const stages = [
-  { id: "analyze", label: "Analyzing Content", duration: 2500 },
-  { id: "transcribe", label: "Transcribing Media", duration: 3000 },
+  { id: "analyze", label: "Analyzing Content", duration: 2000 },
+  { id: "transcribe", label: "Transcribing Media", duration: 2500 },
   { id: "structure", label: "Building Story Structure", duration: 2000 },
   { id: "script", label: "Generating Script", duration: 2500 },
-  { id: "narration", label: "Creating Narration", duration: 3000 },
-  { id: "video", label: "Producing Video", duration: 3500 },
+  { id: "aiContent", label: "AI Writing Content", duration: 3000 },
+  { id: "narration", label: "AI Voice Narration", duration: 3500 },
+  { id: "video", label: "Producing Video", duration: 3000 },
   { id: "social", label: "Generating Social Posts", duration: 2000 },
   { id: "export", label: "Preparing Exports", duration: 1500 },
 ];
@@ -36,11 +46,55 @@ export function GenerationScreen({ navigate, params }: Props) {
     const triggerGenerations = async () => {
       try {
         const requestedOutputs = params?.outputs || ["social", "blog"];
+        const promptDetails = [
+          params?.goal ? `Goal: ${params.goal}` : "",
+          params?.audience ? `Target Audience: ${params.audience}` : "",
+          params?.style ? `Style: ${params.style}` : "",
+          params?.voice ? `Voice: ${params.voice}` : "",
+          params?.contentType ? `Type: ${params.contentType}` : "",
+        ].filter(Boolean).join(" | ");
+
+        let firstTextContentId: string | null = null;
+
         for (const output of requestedOutputs) {
+          // Skip non-text outputs for the LLM content call
+          if (["clips", "thumbnail", "video", "documentary_video"].includes(output)) continue;
           try {
-            await api.generateContent(projectId, output, `Generate professional ${output} content`);
+            const outputPrompt = promptDetails
+              ? `${output.toUpperCase()} generation. ${promptDetails}`
+              : `Generate professional ${output} content`;
+            const result = await api.generateContent(projectId, output, outputPrompt);
+            if (result?.id && !firstTextContentId) {
+              firstTextContentId = result.id;
+            }
           } catch (e) {
             console.warn(`Failed to generate ${output}:`, e);
+          }
+        }
+
+        // Auto-generate narration from first text content if podcast/transcript requested
+        if (requestedOutputs.includes("podcast") || requestedOutputs.includes("transcript")) {
+          try {
+            const voicesRes = await api.listVoices();
+            const defaultVoice = voicesRes.items?.[0];
+            if (defaultVoice) {
+              const narrationText = [
+                params?.projectName || "MediaForge Project",
+                params?.goal ? `Goal: ${params.goal}` : "",
+                params?.audience ? `For: ${params.audience}` : "",
+              ].filter(Boolean).join(". ");
+              await api.generateNarration({
+                project_id: projectId,
+                voice_id: defaultVoice.id,
+                source_type: "custom_text",
+                custom_text: narrationText,
+                narration_style: "normal",
+                output_formats: ["mp3"],
+                background: true,
+              });
+            }
+          } catch (e) {
+            console.warn("Auto-narration skipped:", e);
           }
         }
       } catch (err) {

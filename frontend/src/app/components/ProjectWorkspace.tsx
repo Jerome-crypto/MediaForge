@@ -248,7 +248,11 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                       await api.generateNarration({
                         project_id: projectId,
                         voice_id: selectedVoiceId || "default",
-                        text,
+                        source_type: "custom_text",
+                        custom_text: text,
+                        narration_style: "normal",
+                        output_formats: ["mp3"],
+                        background: true,
                       });
                       setSynthesizeMsg("✅ Audio narration synthesized! Available now in Podcast tab.");
                       await loadAll();
@@ -272,14 +276,18 @@ export function ProjectWorkspace({ navigate, params }: Props) {
 
       {/* Clip Trimmer Modal */}
       {trimmingAsset && (
-        <ClipTrimmer
-          asset={trimmingAsset}
-          onDone={async (_clippedId) => {
-            setTrimmingAsset(null);
-            await loadAll();
-          }}
-          onCancel={() => setTrimmingAsset(null)}
-        />
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+            <ClipTrimmer
+              asset={trimmingAsset}
+              onDone={async (_clippedId) => {
+                setTrimmingAsset(null);
+                await loadAll();
+              }}
+              onCancel={() => setTrimmingAsset(null)}
+            />
+          </div>
+        </div>
       )}
 
       {/* AI Video Edit Modal */}
@@ -744,6 +752,53 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         {/* VIDEO */}
         {activeTab === "video" && (
           <div className="flex flex-col gap-4">
+            {/* Prominent Video Editing & Clipping Control Card */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 font-bold flex items-center justify-center">
+                    <Scissors size={16} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-900">Video Editing & Clip Trimming Studio</h3>
+                    <p className="text-xs text-slate-500">Trim clips, auto-crop 9:16 vertical shorts, remove silences, and apply color grading.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  onClick={() => {
+                    const target = assets.find(a => a.mime_type?.startsWith("video/")) || assets[0];
+                    if (target) {
+                      setTrimmingAsset(target);
+                    } else {
+                      alert("Please upload or generate a video first to trim clips.");
+                    }
+                  }}
+                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-xs border border-emerald-200 transition-all"
+                >
+                  <Scissors size={15} />
+                  <span>✂️ Trim & Cut Clip</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    const target = assets.find(a => a.mime_type?.startsWith("video/")) || assets[0];
+                    if (target) {
+                      setAiEditingAsset(target);
+                    } else {
+                      alert("Please upload or generate a video first to edit.");
+                    }
+                  }}
+                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-sm transition-all"
+                >
+                  <span>✨</span>
+                  <span>AI Video Studio (9:16 Shorts / Silence Removal)</span>
+                </button>
+              </div>
+            </div>
+
             <div className="rounded-2xl overflow-hidden aspect-video flex items-center justify-center relative" style={{ background: "#0F172A" }}>
               {videoRenders.length > 0 || generatedAssets.some(a => a.mime_type?.startsWith("video/")) ? (
                 <video
@@ -761,7 +816,6 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                   <div className="text-white text-sm font-semibold opacity-80">No video generated yet</div>
                   <button
                     onClick={async () => {
-                      // Use real content ID if available
                       const storyContent = generatedContent.find(c => c.content_type === "story" || c.content_type === "transcript");
                       if (!storyContent) {
                         setGenerateError("Generate story/transcript content first before creating a video.");

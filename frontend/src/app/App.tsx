@@ -90,6 +90,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Re-apply translation persistence whenever screen changes
+  useEffect(() => {
+    const code = localStorage.getItem("mediaforge_lang_code");
+    if (code && code !== "en" && (window as any).doGTranslate) {
+      (window as any).doGTranslate(`en|${code}`);
+    }
+  }, [screen]);
+
   const navigate: NavigateFn = (newScreen, newParams = null) => {
     if (authScreens.includes(newScreen) && !user) {
       setScreen("signin");

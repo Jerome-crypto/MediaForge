@@ -157,20 +157,20 @@ export function WelcomeScreen({ navigate }: Props) {
         {/* Clean Metrics Summary */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 rounded-2xl bg-slate-900/60 border border-slate-800 text-left">
           <div>
-            <span className="text-xl font-bold text-white block">Multi-Format</span>
-            <span className="text-xs text-slate-400">16:9, 9:16 & 1:1 Video</span>
+            <span className="text-xl font-bold text-white block">Video Studio</span>
+            <span className="text-xs text-slate-400">Trimmer & 9:16 Shorts Crop</span>
           </div>
           <div>
             <span className="text-xl font-bold text-white block">Studio Voice</span>
-            <span className="text-xs text-slate-400">Kokoro & Piper Audio</span>
+            <span className="text-xs text-slate-400">Natural Audio Narration</span>
           </div>
           <div>
-            <span className="text-xl font-bold text-white block">Speech Engine</span>
-            <span className="text-xs text-slate-400">Whisper Auto-Captions</span>
+            <span className="text-xl font-bold text-white block">Auto Subtitles</span>
+            <span className="text-xs text-slate-400">Styled Captions & Transcripts</span>
           </div>
           <div>
             <span className="text-xl font-bold text-white block">Direct Publish</span>
-            <span className="text-xs text-slate-400">LinkedIn & X Integration</span>
+            <span className="text-xs text-slate-400">LinkedIn, X & Social Channels</span>
           </div>
         </div>
       </section>

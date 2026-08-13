@@ -28,13 +28,15 @@ export function VideoEditModal({ asset, onDone, onCancel }: Props) {
   useEffect(() => {
     api.listVideoEditPresets()
       .then(res => {
-        setPresets(res.items || []);
+        setPresets(res.presets || []);
       })
       .catch(() => {
         setPresets([
-          { id: "documentary", name: "Documentary Impact", description: "Paced for narrative storytelling with natural color grade", target_aspect_ratio: "16:9", remove_silence: true, color_grade: "cinematic" },
-          { id: "social_shorts", name: "Social Shorts (9:16)", description: "Vertical smart crop for TikTok/Reels with auto silence removal", target_aspect_ratio: "9:16", remove_silence: true, color_grade: "vibrant" },
-          { id: "cinematic", name: "Cinematic Feature", description: "Widescreen 2.39:1 look with moody color grading", target_aspect_ratio: "16:9", remove_silence: false, color_grade: "cinematic" },
+          { name: "documentary", display_name: "Documentary Impact", description: "Paced for narrative storytelling with natural color grade", default_aspect_ratio: "16:9" },
+          { name: "social_reel", display_name: "Social Reel (9:16)", description: "Vertical smart crop for TikTok/Reels with auto silence removal", default_aspect_ratio: "9:16" },
+          { name: "podcast", display_name: "Podcast Studio", description: "Enhanced voice clarity and balanced audio normalization", default_aspect_ratio: "16:9" },
+          { name: "corporate", display_name: "Corporate Clean", description: "Professional, clean visual presentation", default_aspect_ratio: "16:9" },
+          { name: "ngo_awareness", display_name: "NGO Awareness", description: "High-impact emotional storytelling preset", default_aspect_ratio: "16:9" },
         ]);
       })
       .finally(() => setLoadingPresets(false));
@@ -48,14 +50,14 @@ export function VideoEditModal({ asset, onDone, onCancel }: Props) {
       try {
         const res = await api.getAIEditJob(jobId);
         setJobStatus(res.status);
-        setProgress(res.progress || 0);
-        setJobMsg(res.message || res.status);
+        setProgress(res.progress_percent || 0);
+        setJobMsg(res.status === "processing" ? "Editing video in background..." : res.status);
         if (res.status === "completed") {
           clearInterval(interval);
           setTimeout(() => onDone(), 1500);
         } else if (res.status === "failed") {
           clearInterval(interval);
-          setError(res.error_detail || "AI editing job failed.");
+          setError(res.error_message || "AI editing job failed.");
         }
       } catch (err: any) {
         /* continue polling */
@@ -71,15 +73,14 @@ export function VideoEditModal({ asset, onDone, onCancel }: Props) {
     try {
       const res = await api.startAIEdit({
         asset_id: asset.id,
-        preset_name: selectedPreset,
+        preset: selectedPreset,
         target_aspect_ratio: aspectRatio,
-        remove_silence: removeSilence,
-        color_grade: colorGrade,
+        remove_silences: removeSilence,
       });
       setJobId(res.job_id);
       setJobStatus(res.status);
-      setProgress(res.progress);
-      setJobMsg(res.message);
+      setProgress(res.progress_percent || 0);
+      setJobMsg("Job queued...");
     } catch (err: any) {
       setError(err.message || "Failed to start AI editing job.");
     } finally {
@@ -156,25 +157,27 @@ export function VideoEditModal({ asset, onDone, onCancel }: Props) {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2">
-                  {presets.map(p => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPreset(p.id);
-                        if (p.target_aspect_ratio) setAspectRatio(p.target_aspect_ratio);
-                        if (p.remove_silence !== undefined) setRemoveSilence(p.remove_silence);
-                        if (p.color_grade) setColorGrade(p.color_grade);
-                      }}
-                      className={`p-3 rounded-xl text-left border transition-all ${selectedPreset === p.id ? "bg-emerald-50 border-emerald-600 text-emerald-950" : "bg-white border-slate-200 hover:bg-slate-50 text-slate-800"}`}
-                    >
-                      <div className="font-semibold text-xs flex items-center justify-between">
-                        <span>{p.name}</span>
-                        {selectedPreset === p.id && <Check size={14} className="text-emerald-700" />}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1">{p.description}</p>
-                    </button>
-                  ))}
+                  {presets.map(p => {
+                    const presetKey = p.name;
+                    const isSelected = selectedPreset === presetKey;
+                    return (
+                      <button
+                        key={presetKey}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPreset(presetKey);
+                          if (p.default_aspect_ratio) setAspectRatio(p.default_aspect_ratio);
+                        }}
+                        className={`p-3 rounded-xl text-left border transition-all ${isSelected ? "bg-emerald-50 border-emerald-600 text-emerald-950" : "bg-white border-slate-200 hover:bg-slate-50 text-slate-800"}`}
+                      >
+                        <div className="font-semibold text-xs flex items-center justify-between">
+                          <span>{p.display_name || p.name}</span>
+                          {isSelected && <Check size={14} className="text-emerald-700" />}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-1">{p.description}</p>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -141,6 +141,16 @@ def get_settings() -> Settings:
     return settings
 
 
+def reload_settings() -> Settings:
+    """Clear the LRU cache and return a freshly loaded Settings instance.
+    
+    Use this before any AI generation call so that keys saved via the
+    settings UI (written to ai_settings.json) are always picked up.
+    """
+    get_settings.cache_clear()
+    return get_settings()
+
+
 def _load_ai_settings_overrides(settings: Settings) -> None:
     import json
     from pathlib import Path
