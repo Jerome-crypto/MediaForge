@@ -14,6 +14,8 @@ import { ProfileScreen } from "./components/ProfileScreen";
 import { AISettingsScreen } from "./components/AISettingsScreen";
 import { ResetPasswordScreen } from "./components/ResetPasswordScreen";
 import { SocialCallbackScreen } from "./components/SocialCallbackScreen";
+import { SocialHub } from "./components/SocialHub";
+import { AIVideoStudio } from "./components/AIVideoStudio";
 import { api } from "../lib/api";
 import { clearTokens, getAccessToken } from "../lib/auth";
 import type { User } from "../lib/types";
@@ -22,6 +24,7 @@ export type Screen =
   | "welcome" | "signin" | "signup"
   | "dashboard" | "create" | "generating" | "workspace"
   | "library" | "voices" | "templates" | "notifications" | "profile" | "ai-settings"
+  | "social-hub" | "video-studio"
   | "reset-password" | "social-callback";
 
 export type NavigateFn = (screen: Screen, params?: any) => void;
@@ -29,14 +32,17 @@ export type NavigateFn = (screen: Screen, params?: any) => void;
 const authScreens: Screen[] = [
   "dashboard", "create", "generating", "workspace",
   "library", "voices", "templates", "notifications", "profile", "ai-settings",
+  "social-hub", "video-studio",
 ];
 
 function getActiveTab(screen: Screen): string {
-  if (screen === "dashboard") return "dashboard";
-  if (screen === "library") return "library";
+  if (screen === "dashboard")   return "dashboard";
+  if (screen === "library")     return "library";
+  if (screen === "social-hub")  return "social-hub";
+  if (screen === "video-studio")return "video-studio";
   if (screen === "create" || screen === "generating" || screen === "workspace") return "create";
-  if (screen === "templates") return "templates";
-  if (screen === "voices") return "voices";
+  if (screen === "templates")   return "templates";
+  if (screen === "voices")      return "voices";
   if (screen === "ai-settings") return "ai-settings";
   if (screen === "profile" || screen === "notifications") return "profile";
   return "dashboard";
@@ -141,6 +147,8 @@ export default function App() {
       {screen === "ai-settings"   && <AISettingsScreen navigate={navigate} />}
       {screen === "notifications" && <NotificationsScreen navigate={navigate} />}
       {screen === "profile"       && <ProfileScreen navigate={navigate} user={user} onLogout={handleLogout} />}
+      {screen === "social-hub"    && <SocialHub navigate={navigate} />}
+      {screen === "video-studio"  && <AIVideoStudio navigate={navigate} />}
     </Layout>
   );
 }

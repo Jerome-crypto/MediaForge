@@ -84,6 +84,12 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [synthesizeMsg, setSynthesizeMsg] = useState("");
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
 
+  // Content regeneration modal state
+  const [regenModalItem, setRegenModalItem] = useState<any | null>(null);
+  const [regenPrompt, setRegenPrompt] = useState("");
+  const [regenTone, setRegenTone] = useState("professional");
+  const [regenError, setRegenError] = useState("");
+
   // Inline content studio state
   const [inlineContentType, setInlineContentType] = useState("social");
   const [inlinePrompt, setInlinePrompt] = useState("");
@@ -200,6 +206,94 @@ export function ProjectWorkspace({ navigate, params }: Props) {
           postText={publishContent || `Check out our new project: ${projectTitle}`}
           onClose={() => setShowPublish(false)}
         />
+      )}
+
+      {/* Content Regeneration Modal */}
+      {regenModalItem && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <RefreshCw size={18} className="text-emerald-700" />
+                <h3 className="font-bold text-base text-slate-900">Regenerate AI Content</h3>
+              </div>
+              <button onClick={() => setRegenModalItem(null)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <p className="text-xs text-slate-500">
+                Re-generate this <strong className="capitalize">{regenModalItem.content_type || "content"}</strong> with fresh narrative structures, new angles, or specific instructions.
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tone / Style</label>
+                <select
+                  value={regenTone}
+                  onChange={e => setRegenTone(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none bg-white"
+                >
+                  <option value="professional">Professional</option>
+                  <option value="inspirational">Inspirational</option>
+                  <option value="conversational">Conversational</option>
+                  <option value="educational">Educational</option>
+                  <option value="promotional">Promotional</option>
+                  <option value="news">News / Direct</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Custom Prompt / Focus (Optional)</label>
+                <textarea
+                  value={regenPrompt}
+                  onChange={e => setRegenPrompt(e.target.value)}
+                  placeholder="e.g. Focus on ROI, make it punchier, add bullet points, target tech audience..."
+                  rows={3}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              {regenError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle size={14} /> {regenError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button onClick={() => setRegenModalItem(null)} className="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!regenModalItem?.id) return;
+                    setRegeneratingId(regenModalItem.id);
+                    setRegenError("");
+                    try {
+                      const res = await api.regenerateContent(regenModalItem.id, regenPrompt);
+                      // Update local state immediately!
+                      setGeneratedContent(prev => prev.map(c => c.id === regenModalItem.id ? { ...c, ...res } : c));
+                      setRegenModalItem(null);
+                      setRegenPrompt("");
+                      await loadAll();
+                    } catch (e: any) {
+                      setRegenError(e.message || "Regeneration failed.");
+                    } finally {
+                      setRegeneratingId(null);
+                    }
+                  }}
+                  disabled={regeneratingId === regenModalItem?.id}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {regeneratingId === regenModalItem?.id ? (
+                    <><Loader2 size={13} className="animate-spin" /> Regenerating…</>
+                  ) : (
+                    "✨ Regenerate Now"
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Synthesize Voice Narration Modal */}
@@ -595,20 +689,17 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                           <Send size={11} /> Publish
                         </button>
                         <button
-                          onClick={async () => {
-                            if (!projectId || !content.id) return;
-                            setRegeneratingId(content.id);
-                            try {
-                              await api.regenerateContent(content.id);
-                              await loadAll();
-                            } catch {}
-                            finally { setRegeneratingId(null); }
+                          onClick={() => {
+                            setRegenModalItem(content);
+                            setRegenPrompt("");
+                            setRegenError("");
+                            setRegenTone(content.tone || "professional");
                           }}
                           disabled={regeneratingId === content.id}
-                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 text-[11px] font-semibold disabled:opacity-50"
-                          title="Regenerate with AI"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold border border-emerald-200 transition-all disabled:opacity-50"
+                          title="Regenerate with AI (custom prompts & options)"
                         >
-                          <RefreshCw size={11} className={regeneratingId === content.id ? "animate-spin" : ""} />
+                          <RefreshCw size={11} className={regeneratingId === content.id ? "animate-spin text-emerald-600" : ""} />
                           {regeneratingId === content.id ? "Working…" : "Regenerate"}
                         </button>
                         <button
@@ -905,20 +996,23 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                   <div className="text-white text-sm font-semibold opacity-80">No video generated yet</div>
                   <button
                     onClick={async () => {
-                      const storyContent = generatedContent.find(c => c.content_type === "story" || c.content_type === "transcript");
-                      if (!storyContent) {
-                        setGenerateError("Generate story/transcript content first before creating a video.");
-                        return;
-                      }
+                      if (!projectId) return;
                       setGeneratingContent(true);
                       setGenerateError("");
                       try {
-                        await api.generateVideo(projectId!, {
-                          story_id: storyContent.id,
-                          template_type: "documentary",
-                          aspect_ratios: ["16:9"],
-                          resolution: "1080p",
-                        });
+                        let storyId = generatedContent.find(c => c.content_type === "story" || c.content_type === "transcript")?.id;
+                        if (!storyId) {
+                          const storyRes = await api.generateContent(projectId, "story", `Story script for video production of ${projectTitle}`);
+                          storyId = storyRes?.id;
+                        }
+                        if (storyId) {
+                          await api.generateVideo(projectId, {
+                            story_id: storyId,
+                            template_type: "documentary",
+                            aspect_ratios: ["16:9"],
+                            resolution: "1080p",
+                          });
+                        }
                         await loadAll();
                       } catch (e: any) {
                         setGenerateError(e.message || "Video generation failed.");
@@ -930,7 +1024,7 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                     className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-50"
                     style={{ background: "#15803D" }}
                   >
-                    {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Video"}
+                    {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating Video…</> : "✨ Generate Video"}
                   </button>
                   {generateError && (
                     <div className="px-4 py-2 rounded-xl bg-red-950/60 border border-red-800 text-red-300 text-xs max-w-xs text-center">

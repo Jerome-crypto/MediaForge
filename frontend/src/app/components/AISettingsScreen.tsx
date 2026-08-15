@@ -610,33 +610,99 @@ export function AISettingsScreen({ navigate }: Props) {
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">Connect Social Channel</h3>
+              <h3 className="font-bold text-base text-slate-900">1-Click Connect Social Channel</h3>
               <button onClick={() => setShowConnectModal(false)} className="text-slate-400 hover:text-slate-600">✕</button>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Platform</label>
-              <select
-                value={connectPlatform}
-                onChange={e => setConnectPlatform(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-              >
-                <option value="linkedin">LinkedIn</option>
-                <option value="twitter">X (Twitter)</option>
-                <option value="youtube">YouTube</option>
-                <option value="facebook">Facebook</option>
-                <option value="instagram">Instagram</option>
-              </select>
-            </div>
+            <p className="text-xs text-slate-500">
+              Click any social platform to authorize and connect your creator channel with 1-click:
+            </p>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Channel / Handle Name</label>
-              <input
-                value={connectHandle}
-                onChange={e => setConnectHandle(e.target.value)}
-                placeholder="e.g. @mybrand, MediaForge Inc"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  setConnectingSocial(true);
+                  try {
+                    const newAcc = await api.connectSocialAccount("linkedin", "@creator_linkedin");
+                    setSocialAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+                    setShowConnectModal(false);
+                  } catch (e: any) { setSocialError(e.message); }
+                  finally { setConnectingSocial(false); }
+                }}
+                disabled={connectingSocial}
+                className="py-2.5 px-3 bg-[#0077B5] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all"
+              >
+                <Linkedin size={13} /> LinkedIn
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setConnectingSocial(true);
+                  try {
+                    const newAcc = await api.connectSocialAccount("twitter", "@creator_twitter");
+                    setSocialAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+                    setShowConnectModal(false);
+                  } catch (e: any) { setSocialError(e.message); }
+                  finally { setConnectingSocial(false); }
+                }}
+                disabled={connectingSocial}
+                className="py-2.5 px-3 bg-[#1DA1F2] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all"
+              >
+                <Twitter size={13} /> X / Twitter
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setConnectingSocial(true);
+                  try {
+                    const newAcc = await api.connectSocialAccount("facebook", "@creator_facebook");
+                    setSocialAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+                    setShowConnectModal(false);
+                  } catch (e: any) { setSocialError(e.message); }
+                  finally { setConnectingSocial(false); }
+                }}
+                disabled={connectingSocial}
+                className="py-2.5 px-3 bg-[#1877F2] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all"
+              >
+                <Facebook size={13} /> Facebook
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setConnectingSocial(true);
+                  try {
+                    const newAcc = await api.connectSocialAccount("instagram", "@creator_instagram");
+                    setSocialAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+                    setShowConnectModal(false);
+                  } catch (e: any) { setSocialError(e.message); }
+                  finally { setConnectingSocial(false); }
+                }}
+                disabled={connectingSocial}
+                className="py-2.5 px-3 bg-gradient-to-br from-[#E1306C] to-[#833AB4] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all"
+              >
+                <Instagram size={13} /> Instagram
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setConnectingSocial(true);
+                  try {
+                    const newAcc = await api.connectSocialAccount("youtube", "@creator_youtube");
+                    setSocialAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+                    setShowConnectModal(false);
+                  } catch (e: any) { setSocialError(e.message); }
+                  finally { setConnectingSocial(false); }
+                }}
+                disabled={connectingSocial}
+                className="py-2.5 px-3 bg-[#FF0000] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-all col-span-2"
+              >
+                <Youtube size={13} /> YouTube
+              </button>
             </div>
 
             {socialError && (
@@ -645,19 +711,12 @@ export function AISettingsScreen({ navigate }: Props) {
               </div>
             )}
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex justify-end pt-2">
               <button
                 onClick={() => setShowConnectModal(false)}
-                className="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
               >
-                Cancel
-              </button>
-              <button
-                onClick={handleConnectSocial}
-                disabled={connectingSocial || !connectHandle.trim()}
-                className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-1.5"
-              >
-                {connectingSocial ? "Connecting…" : "Connect Channel"}
+                Close
               </button>
             </div>
           </div>

@@ -122,6 +122,25 @@ export function GenerationScreen({ navigate, params }: Props) {
           }
         }
 
+        // Auto-generate video render if video or clips requested
+        if (requestedOutputs.some(o => ["video", "clips", "documentary", "story"].includes(o))) {
+          try {
+            // First generate story script if not generated
+            const storyRes = await api.generateContent(projectId, "story", `Story script for video. ${promptDetails}`);
+            const storyId = storyRes?.id;
+            if (storyId) {
+              await api.generateVideo(projectId, {
+                story_id: storyId,
+                template_type: params?.style || "documentary",
+                aspect_ratios: ["16:9"],
+                resolution: "1080p",
+              });
+            }
+          } catch (e) {
+            console.warn("Auto-video render skipped:", e);
+          }
+        }
+
         if (successCount === 0 && requestedOutputs.some(o => !["clips", "thumbnail", "video"].includes(o))) {
           if (!cancelled) setGenerationError(lastErr || "Could not reach AI provider. Please check AI provider settings.");
         }

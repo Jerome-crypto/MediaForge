@@ -93,16 +93,35 @@ export function CreateProjectWizard({ navigate, params }: Props) {
   };
 
   const totalSteps = 7;
-  const progress = (step / totalSteps) * 100;
+
+  const stepLabels = [
+    "Type",
+    "Upload",
+    "Info",
+    "Style",
+    "Voice",
+    "Outputs",
+    "Generate",
+  ];
 
   const stepTitles = [
-    "Choose Content Type",
-    "Upload Your Content",
-    "Project Information",
-    "Content Style",
-    "Voice Selection",
-    "Select Outputs",
-    "Review & Generate",
+    "What are you creating?",
+    "Upload your content",
+    "Project details",
+    "Content style",
+    "Narrator voice",
+    "Select outputs",
+    "Review & generate",
+  ];
+
+  const stepSubtitles = [
+    "Choose the type of content you want to produce.",
+    "Add videos, photos, audio or documents. You can skip this.",
+    "Tell us about your project so AI can craft the right story.",
+    "Choose the narrative tone and presentation style.",
+    "Pick the voice that will narrate your content.",
+    "Choose all the formats you want MediaForge to create.",
+    "Review your settings and kick off AI generation.",
   ];
 
   const inputStyle = {
@@ -187,32 +206,62 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         onChange={e => { if (e.target.files) handleAddFiles(e.target.files); e.target.value = ""; }}
       />
 
-      {/* Progress Header */}
-      <div className="bg-white border-b border-border px-4 py-4 sticky top-0 z-10">
-        <div className="flex items-center gap-3 mb-3">
-          <button onClick={() => step > 1 ? setStep(s => s - 1) : navigate("dashboard")} className="p-1.5">
-            <ChevronLeft size={20} style={{ color: "#64748B" }} />
+      {/* ── Step Header ─────────────────────────────────── */}
+      <div className="bg-white border-b border-border sticky top-0 z-10">
+        {/* Top bar: back button + step title */}
+        <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+          <button
+            onClick={() => step > 1 ? setStep(s => s - 1) : navigate("dashboard")}
+            className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-100 transition-all shrink-0"
+            style={{ border: "1.5px solid #E2E8F0" }}
+          >
+            <ChevronLeft size={16} style={{ color: "#64748B" }} />
           </button>
-          <div className="flex-1">
-            <div className="flex justify-between items-center mb-1.5">
-              <span style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A" }}>
-                Step {step} of {totalSteps}
-              </span>
-              <span style={{ fontSize: "12px", color: "#64748B" }}>{stepTitles[step - 1]}</span>
-            </div>
-            <div className="w-full rounded-full h-1.5" style={{ background: "#E2E8F0" }}>
-              <div className="h-1.5 rounded-full transition-all duration-300" style={{ width: `${progress}%`, background: "#15803D" }} />
-            </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-base font-bold text-slate-900 truncate">{stepTitles[step - 1]}</div>
+            <div className="text-xs text-slate-400 truncate">{stepSubtitles[step - 1]}</div>
           </div>
+          <span className="text-xs font-semibold text-slate-400 shrink-0">{step}/{totalSteps}</span>
         </div>
-        <div className="flex gap-1.5">
-          {Array.from({ length: totalSteps }, (_, i) => (
-            <div
-              key={i}
-              className="flex-1 h-1 rounded-full transition-all"
-              style={{ background: i + 1 <= step ? "#15803D" : "#E2E8F0" }}
-            />
-          ))}
+
+        {/* Scrollable step pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto px-4 pb-3 scrollbar-none"
+          style={{ msOverflowStyle: "none", scrollbarWidth: "none" }}>
+          {stepLabels.map((label, i) => {
+            const n = i + 1;
+            const done   = n < step;
+            const active = n === step;
+            return (
+              <div key={label} className="flex items-center gap-1 shrink-0">
+                <div
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl transition-all"
+                  style={{
+                    background: done ? "#F0FDF4" : active ? "#15803D" : "#F1F5F9",
+                    border: active ? "none" : done ? "1px solid #BBF7D0" : "1px solid transparent",
+                  }}
+                >
+                  <div
+                    className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-black shrink-0"
+                    style={{
+                      background: done ? "#15803D" : active ? "white" : "#CBD5E1",
+                      color: done ? "white" : active ? "#15803D" : "#94A3B8",
+                    }}
+                  >
+                    {done ? "✓" : n}
+                  </div>
+                  <span
+                    className="text-[11px] font-semibold whitespace-nowrap"
+                    style={{ color: done ? "#15803D" : active ? "white" : "#94A3B8" }}
+                  >
+                    {label}
+                  </span>
+                </div>
+                {i < stepLabels.length - 1 && (
+                  <div className="w-4 h-px shrink-0" style={{ background: done ? "#BBF7D0" : "#E2E8F0" }} />
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -232,12 +281,20 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         {/* Step 1: Content Type */}
         {step === 1 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>What are you creating?</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose the type of content you want to produce.</p>
             <div className="grid grid-cols-2 gap-3">
               {contentTypes.map((type) => {
                 const Icon = type.icon;
                 const isSelected = selectedType === type.id;
+                const typeDescs: Record<string, string> = {
+                  podcast: "Audio episodes & recordings",
+                  documentary: "In-depth feature films",
+                  story: "Compelling visual narratives",
+                  social: "Multi-platform posts & reels",
+                  highlights: "Event recap & key moments",
+                  marketing: "Drive awareness & conversions",
+                  news: "Reporting & journalism",
+                  education: "Tutorials & explainers",
+                };
                 return (
                   <button
                     key={type.id}
@@ -246,13 +303,27 @@ export function CreateProjectWizard({ navigate, params }: Props) {
                     style={{
                       background: isSelected ? "#F0FDF4" : "white",
                       border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
+                      boxShadow: isSelected ? "0 0 0 1.5px #15803D25" : "none",
                     }}
                   >
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-3" style={{ background: type.color + "18" }}>
-                      <Icon size={20} style={{ color: type.color }} />
+                    <div
+                      className="w-11 h-11 rounded-xl flex items-center justify-center mb-3"
+                      style={{ background: type.color + "18" }}
+                    >
+                      <Icon size={22} style={{ color: type.color }} />
                     </div>
-                    <div style={{ fontWeight: 600, fontSize: "13px", color: isSelected ? "#15803D" : "#0F172A" }}>{type.label}</div>
-                    {isSelected && <Check size={14} style={{ color: "#15803D", marginTop: "4px" }} />}
+                    <div style={{ fontWeight: 700, fontSize: "13px", color: isSelected ? "#15803D" : "#0F172A" }}>
+                      {type.label}
+                    </div>
+                    <div style={{ fontSize: "11px", color: isSelected ? "#16A34A" : "#94A3B8", marginTop: "3px", lineHeight: 1.4 }}>
+                      {typeDescs[type.id] || ""}
+                    </div>
+                    {isSelected && (
+                      <div className="mt-2 flex items-center gap-1">
+                        <Check size={12} style={{ color: "#15803D" }} />
+                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#15803D" }}>Selected</span>
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -453,11 +524,31 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         {/* Step 6: Outputs */}
         {step === 6 && (
           <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Select Outputs</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Choose which formats you want MediaForge to generate for this project.</p>
+            <div className="flex items-center justify-between mb-4">
+              <span style={{ fontSize: "12px", color: "#64748B" }}>
+                {selectedOutputs.length} of {outputOptions.length} selected
+              </span>
+              <button
+                onClick={() => setSelectedOutputs(selectedOutputs.length === outputOptions.length ? [] : outputOptions.map(o => o.id))}
+                style={{ fontSize: "12px", fontWeight: 600, color: "#15803D" }}
+              >
+                {selectedOutputs.length === outputOptions.length ? "Deselect All" : "Select All"}
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-3">
               {outputOptions.map((output) => {
                 const isSelected = selectedOutputs.includes(output.id);
+                const outputDescs: Record<string, string> = {
+                  podcast: "Audio episode",
+                  clips: "Short clips",
+                  story: "Story format",
+                  documentary: "Full film",
+                  social: "Social posts",
+                  blog: "Blog post",
+                  linkedin: "LinkedIn post",
+                  transcript: "Text transcript",
+                  thumbnail: "Cover image",
+                };
                 return (
                   <button
                     key={output.id}
@@ -466,10 +557,12 @@ export function CreateProjectWizard({ navigate, params }: Props) {
                     style={{
                       background: isSelected ? "#F0FDF4" : "white",
                       border: isSelected ? `2px solid #15803D` : "1.5px solid #E2E8F0",
+                      boxShadow: isSelected ? "0 0 0 1.5px #15803D25" : "none",
                     }}
                   >
-                    <div style={{ fontSize: "24px", marginBottom: "6px" }}>{output.emoji}</div>
-                    <div style={{ fontSize: "11px", fontWeight: 600, color: isSelected ? "#15803D" : "#334155" }}>{output.label}</div>
+                    <div style={{ fontSize: "22px", marginBottom: "5px" }}>{output.emoji}</div>
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: isSelected ? "#15803D" : "#334155" }}>{output.label}</div>
+                    <div style={{ fontSize: "10px", color: isSelected ? "#16A34A" : "#94A3B8", marginTop: "2px" }}>{outputDescs[output.id] || ""}</div>
                     {isSelected && <Check size={12} style={{ color: "#15803D", marginTop: "4px" }} />}
                   </button>
                 );
@@ -478,40 +571,67 @@ export function CreateProjectWizard({ navigate, params }: Props) {
           </div>
         )}
 
-        {/* Step 7: Review */}
+        {/* Step 7: Review & Generate */}
         {step === 7 && (
-          <div>
-            <h2 style={{ fontWeight: 700, fontSize: "20px", color: "#0F172A", marginBottom: "6px" }}>Review your project</h2>
-            <p style={{ color: "#64748B", fontSize: "14px", marginBottom: "20px" }}>Everything looks good? Hit Generate to start production.</p>
-
-            <div className="flex flex-col gap-3">
+          <div className="space-y-4">
+            {/* Summary cards */}
+            <div className="rounded-2xl overflow-hidden border" style={{ borderColor: "#E2E8F0" }}>
               {[
-                { label: "Content Type", value: contentTypes.find(t => t.id === selectedType)?.label || "—" },
-                { label: "Project Name", value: projectName || "Untitled Project" },
-                { label: "Files Selected", value: `${uploadedFiles.length} file${uploadedFiles.length !== 1 ? "s" : ""}` },
-                { label: "Style", value: styles.find(s => s.id === selectedStyle)?.label || "—" },
-                { label: "Voice", value: voiceTones.find(v => v.id === selectedVoice)?.name || "—" },
-                { label: "Outputs", value: selectedOutputs.length > 0 ? selectedOutputs.join(", ") : "—" },
-              ].map(item => (
-                <div key={item.label} className="flex justify-between items-center p-4 rounded-xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
-                  <span style={{ fontSize: "13px", color: "#64748B" }}>{item.label}</span>
-                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A", maxWidth: "55%", textAlign: "right", wordBreak: "break-word" }}>{item.value}</span>
+                { label: "Content Type", value: contentTypes.find(t => t.id === selectedType)?.label || "Not selected", emoji: "🎬" },
+                { label: "Project Name", value: projectName || "Untitled Project", emoji: "📌" },
+                { label: "Media Files", value: uploadedFiles.length > 0 ? `${uploadedFiles.length} file${uploadedFiles.length !== 1 ? "s" : ""} uploaded` : "No files (AI will generate from prompt)", emoji: "📁" },
+                { label: "Style", value: styles.find(s => s.id === selectedStyle)?.label || "Not selected", emoji: "🎨" },
+                { label: "Voice", value: (voiceList.find((v: any) => v.id === selectedVoice)?.name) || voiceTones.find(v => v.id === selectedVoice)?.name || "Not selected", emoji: "🎙️" },
+                { label: "Target Audience", value: audience || "General audience", emoji: "👥" },
+              ].map((item, i) => (
+                <div key={item.label}
+                  className="flex items-center gap-3 px-4 py-3"
+                  style={{
+                    background: "white",
+                    borderBottom: i < 5 ? "1px solid #F1F5F9" : "none",
+                  }}>
+                  <span style={{ fontSize: "16px", flexShrink: 0 }}>{item.emoji}</span>
+                  <span style={{ fontSize: "12px", color: "#64748B", flexShrink: 0, width: "100px" }}>{item.label}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#0F172A", flex: 1, textAlign: "right", wordBreak: "break-word" }} className="truncate">
+                    {item.value}
+                  </span>
                 </div>
               ))}
             </div>
 
-            <div className="mt-4 p-4 rounded-2xl flex items-center gap-3" style={{ background: "#F0FDF4", border: "1.5px solid #BBF7D0" }}>
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: "#15803D" }}>
-                <span style={{ fontSize: "14px" }}>⏱️</span>
+            {/* Selected outputs chips */}
+            <div className="p-4 rounded-2xl" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
+              <div style={{ fontSize: "12px", color: "#64748B", fontWeight: 600, marginBottom: "10px" }}>📦 OUTPUT FORMATS</div>
+              <div className="flex flex-wrap gap-2">
+                {selectedOutputs.length > 0
+                  ? selectedOutputs.map(id => {
+                      const out = outputOptions.find(o => o.id === id);
+                      return out ? (
+                        <span key={id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold"
+                          style={{ background: "#F0FDF4", color: "#15803D", border: "1px solid #BBF7D0" }}>
+                          {out.emoji} {out.label}
+                        </span>
+                      ) : null;
+                    })
+                  : <span style={{ fontSize: "12px", color: "#94A3B8" }}>No outputs selected</span>}
+              </div>
+            </div>
+
+            {/* Time estimate */}
+            <div className="p-4 rounded-2xl flex items-center gap-3" style={{ background: "#F0FDF4", border: "1.5px solid #BBF7D0" }}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ background: "#15803D" }}>
+                <span style={{ fontSize: "16px" }}>⏱️</span>
               </div>
               <div>
-                <div style={{ fontSize: "13px", fontWeight: 600, color: "#15803D" }}>Estimated generation time</div>
-                <div style={{ fontSize: "12px", color: "#064E3B" }}>3–8 minutes depending on content length</div>
+                <div style={{ fontSize: "13px", fontWeight: 700, color: "#15803D" }}>Estimated generation time</div>
+                <div style={{ fontSize: "12px", color: "#064E3B" }}>
+                  {3 + selectedOutputs.length}–{8 + selectedOutputs.length * 2} minutes · {selectedOutputs.length} format{selectedOutputs.length !== 1 ? "s" : ""}
+                </div>
               </div>
             </div>
 
             {submitError && (
-              <div className="mt-4 flex items-start gap-3 p-4 rounded-2xl bg-red-50 border border-red-200">
+              <div className="flex items-start gap-3 p-4 rounded-2xl bg-red-50 border border-red-200">
                 <AlertCircle size={18} className="text-red-600 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-sm text-red-800">Failed to create project</div>
@@ -524,8 +644,8 @@ export function CreateProjectWizard({ navigate, params }: Props) {
         )}
       </div>
 
-      {/* Bottom CTA */}
-      <div className="p-4 bg-white border-t border-border">
+      {/* ── Bottom CTA ─────────────────────────────────── */}
+      <div className="p-4 bg-white border-t border-border space-y-3">
         <button
           onClick={() => {
             if (step < totalSteps) {
@@ -537,19 +657,37 @@ export function CreateProjectWizard({ navigate, params }: Props) {
           disabled={!canContinue() || submitting}
           className="w-full py-4 rounded-2xl text-white transition-all flex items-center justify-center gap-2 shadow-md"
           style={{
-            background: (canContinue() && !submitting) ? "#15803D" : "#CBD5E1",
-            fontWeight: 600, fontSize: "15px",
+            background: (canContinue() && !submitting)
+              ? "linear-gradient(135deg, #15803D 0%, #059669 100%)"
+              : "#CBD5E1",
+            fontWeight: 700,
+            fontSize: "15px",
             cursor: (canContinue() && !submitting) ? "pointer" : "not-allowed"
           }}
         >
           {submitting ? (
             <><Loader2 size={16} className="animate-spin" /> Creating Project…</>
           ) : step === totalSteps ? (
-            "🚀 Generate Content"
+            <><span style={{ fontSize: "16px" }}>🚀</span> Generate Content</>
           ) : (
             <>Continue <ChevronRight size={16} /></>
           )}
         </button>
+
+        {/* Step progress dots */}
+        <div className="flex justify-center gap-1.5">
+          {Array.from({ length: totalSteps }, (_, i) => (
+            <div
+              key={i}
+              className="rounded-full transition-all"
+              style={{
+                width: i + 1 === step ? "20px" : "6px",
+                height: "6px",
+                background: i + 1 <= step ? "#15803D" : "#E2E8F0",
+              }}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

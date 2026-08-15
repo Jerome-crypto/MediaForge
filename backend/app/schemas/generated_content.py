@@ -47,6 +47,7 @@ class RegenerateContentRequest(SchemaBase):
     content_id: uuid.UUID
     tone: str | None = None
     versions: list[str] | None = None
+    prompt_override: str | None = None
 
 
 class GenerateContentResponse(SchemaBase):
