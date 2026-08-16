@@ -1,4 +1,11 @@
-import { clearTokens, getAccessToken, setAccessToken } from "./auth";
+import {
+  clearTokens,
+  fireUnauthorized,
+  getAccessToken,
+  getRefreshToken,
+  setAccessToken,
+  setRefreshToken,
+} from "./auth";
 import type { AssetList, Project, ProjectList, TokenResponse, User } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
@@ -12,7 +19,35 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+// Tracks whether a token refresh is in-flight so concurrent 401s don't all
+// race to call /auth/refresh at the same time.
+let _refreshPromise: Promise<void> | null = null;
+
+async function _doRefresh(): Promise<void> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    clearTokens();
+    fireUnauthorized();
+    throw new ApiError(401, "Session expired. Please sign in again.");
+  }
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) throw new Error("refresh failed");
+    const data: TokenResponse = await res.json();
+    setAccessToken(data.access_token);
+    if (data.refresh_token) setRefreshToken(data.refresh_token);
+  } catch {
+    clearTokens();
+    fireUnauthorized();
+    throw new ApiError(401, "Session expired. Please sign in again.");
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, _retry = true): Promise<T> {
   const headers = new Headers(options.headers);
   const token = getAccessToken();
   if (token) {
@@ -31,6 +66,18 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       `Cannot reach the API at ${API_BASE}. Start the backend (port 5000) and check VITE_API_URL in frontend/.env.`,
     );
   }
+
+  // ── Auto-refresh on 401 ──────────────────────────────────────────────────
+  if (response.status === 401 && _retry) {
+    // Ensure only one refresh runs at a time
+    if (!_refreshPromise) {
+      _refreshPromise = _doRefresh().finally(() => { _refreshPromise = null; });
+    }
+    await _refreshPromise;
+    // Retry the original request once with the new token
+    return request<T>(path, options, false);
+  }
+
   if (!response.ok) {
     let message = response.statusText;
     try {
@@ -43,7 +90,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       /* ignore parse errors */
     }
     if (response.status === 401) {
+      // Retry already failed — clear and redirect
       clearTokens();
+      fireUnauthorized();
     }
     throw new ApiError(response.status, String(message));
   }
@@ -60,6 +109,7 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }).then((data) => {
       setAccessToken(data.access_token);
+      if (data.refresh_token) setRefreshToken(data.refresh_token);
       return data;
     });
   },
@@ -77,6 +127,7 @@ export const api = {
       body: JSON.stringify({ id_token: idToken }),
     }).then((data) => {
       setAccessToken(data.access_token);
+      if (data.refresh_token) setRefreshToken(data.refresh_token);
       return data;
     });
   },

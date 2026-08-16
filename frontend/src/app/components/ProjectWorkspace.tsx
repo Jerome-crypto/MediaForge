@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { getAccessToken } from "../../lib/auth";
 import type { Asset, Project } from "../../lib/types";
 import { ClipTrimmer } from "./ClipTrimmer";
 import { VideoEditModal } from "./VideoEditModal";
@@ -101,6 +103,7 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   }, [projectId]);
 
   const loadAll = async () => {
+    if (!getAccessToken()) return;  // session expired — unauthorized handler will redirect
     setLoading(true);
     setError("");
     try {
@@ -123,6 +126,9 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         setVideoRenders(videoRes.items || []);
       }
     } catch (e: any) {
+      // If the refresh mechanism also failed (401 after retry), don't show error —
+      // the global unauthorized handler will have already navigated to sign-in.
+      if (e instanceof ApiError && e.status === 401) return;
       setError(e.message || "Failed to load project");
     } finally {
       setLoading(false);

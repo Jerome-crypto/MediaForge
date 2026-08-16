@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { NavigateFn } from "../App";
 import { CheckCircle2, Clock, Loader2, AlertCircle } from "lucide-react";
 import { api } from "../../lib/api";
+import { getAccessToken } from "../../lib/auth";
 
 interface Props {
   navigate: NavigateFn;
@@ -152,6 +153,7 @@ export function GenerationScreen({ navigate, params }: Props) {
     triggerGenerations();
 
     const poll = async () => {
+      if (!getAccessToken()) { clearInterval(interval); return; }
       try {
         const [assets, content] = await Promise.all([
           api.listProjectAssets(projectId).catch(() => ({ total: 0 })),

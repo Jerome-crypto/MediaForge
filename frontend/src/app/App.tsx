@@ -17,7 +17,7 @@ import { SocialCallbackScreen } from "./components/SocialCallbackScreen";
 import { SocialHub } from "./components/SocialHub";
 import { AIVideoStudio } from "./components/AIVideoStudio";
 import { api } from "../lib/api";
-import { clearTokens, getAccessToken } from "../lib/auth";
+import { clearTokens, getAccessToken, setUnauthorizedHandler } from "../lib/auth";
 import type { User } from "../lib/types";
 
 export type Screen =
@@ -75,6 +75,13 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
+    // Register global handler: if refresh fails → force sign-in without 401 flood
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setScreen("signin");
+      setParams(null);
+    });
+
     const token = getAccessToken();
     if (!token) {
       setAuthReady(true);
