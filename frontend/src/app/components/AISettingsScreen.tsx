@@ -67,6 +67,7 @@ export function AISettingsScreen({ navigate }: Props) {
   const [baseUrl, setBaseUrl] = useState("https://api.groq.com/openai/v1");
   const [model, setModel] = useState("llama-3.3-70b-versatile");
   const [whisperProvider, setWhisperProvider] = useState("groq");
+  const [voiceboxUrl, setVoiceboxUrl] = useState("");
   const [hasApiKey, setHasApiKey] = useState(false);
 
   const [availableProviders, setAvailableProviders] = useState<{ id: string; name: string; badge: string }[]>([]);
@@ -96,6 +97,7 @@ export function AISettingsScreen({ navigate }: Props) {
       setBaseUrl(data.llm_base_url || "https://api.groq.com/openai/v1");
       setModel(data.llm_model || "llama-3.3-70b-versatile");
       setWhisperProvider(data.whisper_provider || "groq");
+      setVoiceboxUrl(data.voicebox_base_url || "");
       setHasApiKey(data.has_api_key);
       setAvailableProviders(data.available_providers || []);
       setPresetModels(data.preset_models || {});
@@ -147,12 +149,13 @@ export function AISettingsScreen({ navigate }: Props) {
         llm_base_url: baseUrl,
         llm_model: model,
         whisper_provider: whisperProvider,
+        voicebox_base_url: voiceboxUrl.trim(),
       };
       if (apiKey.trim()) {
         updateData.llm_api_key = apiKey.trim();
       }
       await api.updateAISettings(updateData);
-      setSaveMessage("✅ AI Engine preferences saved successfully!");
+      setSaveMessage("✅ AI Engine & Voicebox preferences saved successfully!");
       setHasApiKey(hasApiKey || Boolean(apiKey.trim()));
       setApiKey("");
     } catch (err: any) {
@@ -483,7 +486,43 @@ export function AISettingsScreen({ navigate }: Props) {
                   </div>
                 )}
               </div>
+            </div>
 
+            {/* Voicebox Open-Source Voice Studio Card */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    3. Free AI Voice Studio & Voicebox (Open-Source)
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Connect your free, self-hosted Voicebox instance (<a href="https://docs.voicebox.sh/" target="_blank" rel="noreferrer" className="text-emerald-700 underline font-semibold">docs.voicebox.sh</a>) for zero-shot voice cloning.
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  100% Free / Self-Hosted
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Voicebox Endpoint URL
+                </label>
+                <input
+                  type="text"
+                  value={voiceboxUrl}
+                  onChange={e => setVoiceboxUrl(e.target.value)}
+                  placeholder="http://localhost:8000 (leave blank to use built-in Neural TTS)"
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  When configured, MediaForge sends voice cloning and synthesis directly to your local/VPS Voicebox server.
+                </p>
+              </div>
+            </div>
+
+            {/* Action Buttons & Status */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
               {saveMessage && (
                 <div className={`p-3 rounded-xl text-xs font-semibold border ${
                   saveMessage.includes("✅") ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-800"
@@ -492,7 +531,7 @@ export function AISettingsScreen({ navigate }: Props) {
                 </div>
               )}
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-3 pt-1">
                 <button
                   onClick={handleSaveEngine}
                   disabled={saving}
@@ -522,6 +561,7 @@ export function AISettingsScreen({ navigate }: Props) {
             </div>
           </div>
         )}
+
 
         {/* ── TAB 3: CONNECTED CHANNELS ─────────────────────────────────────── */}
         {activeTab === "channels" && (

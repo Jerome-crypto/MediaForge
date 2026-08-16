@@ -212,6 +212,7 @@ export const api = {
     llm_model: string;
     has_api_key: boolean;
     whisper_provider: string;
+    voicebox_base_url?: string;
     available_providers: { id: string; name: string; badge: string }[];
     preset_models: Record<string, string[]>;
   }> {
@@ -224,6 +225,7 @@ export const api = {
     llm_base_url?: string;
     llm_model?: string;
     whisper_provider?: string;
+    voicebox_base_url?: string;
   }): Promise<any> {
     return request("/settings", {
       method: "PATCH",

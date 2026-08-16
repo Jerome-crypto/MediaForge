@@ -28,18 +28,10 @@ class VoiceCloningProvider(VoiceProvider):
         self._elevenlabs_provider = ElevenLabsProvider()
 
     async def synthesize(self, text: str, voice_id: str) -> AudioFile:
-        """Synthesize text using Voicebox, ElevenLabs instant clone, or neural fallback."""
+        """Synthesize text using Voicebox, local open neural engine, or ElevenLabs fallback."""
         settings = get_settings()
 
-        # 1. ElevenLabs cloned voice or API key active
-        if settings.elevenlabs_api_key:
-            try:
-                clean_vid = voice_id.replace("elevenlabs:", "").replace("eleven_", "")
-                return await self._elevenlabs_provider.synthesize(text, clean_vid)
-            except Exception as e:
-                log.warning("elevenlabs.cloning_synthesis_failed", error=str(e))
-
-        # 2. Open-Source Voicebox HTTP Server endpoint
+        # 1. Primary Free Open-Source Voicebox Engine (HTTP Server)
         voicebox_url = getattr(settings, "voicebox_base_url", None)
         if voicebox_url:
             try:
@@ -47,7 +39,7 @@ class VoiceCloningProvider(VoiceProvider):
             except Exception as e:
                 log.warning("voicebox.http_synthesis_failed", error=str(e))
 
-        # 3. Open-Source Voicebox CLI binary
+        # 2. Open-Source Voicebox CLI binary (Local GPU / CPU inference)
         voicebox_bin = getattr(settings, "voicebox_binary", None)
         if voicebox_bin:
             try:
@@ -55,33 +47,52 @@ class VoiceCloningProvider(VoiceProvider):
             except Exception as e:
                 log.warning("voicebox.cli_synthesis_failed", error=str(e))
 
-        # 4. High-quality Open-Source Neural TTS reference matching
+        # 3. Optional ElevenLabs fallback (if user configured an explicit API key)
+        if settings.elevenlabs_api_key and (voice_id.startswith("eleven") or not voice_id):
+            try:
+                clean_vid = voice_id.replace("elevenlabs:", "").replace("eleven_", "")
+                return await self._elevenlabs_provider.synthesize(text, clean_vid)
+            except Exception as e:
+                log.warning("elevenlabs.cloning_synthesis_failed", error=str(e))
+
+        # 4. Zero-Cost Free Neural TTS (Edge-TTS / Open Neural reference matching)
         return await self._fallback_provider.synthesize(text, voice_id)
 
     async def _synthesize_voicebox_http(self, base_url: str, text: str, voice_id: str) -> AudioFile:
-        url = base_url.rstrip("/") + "/v1/audio/voicebox/synthesize"
-        payload = {
-            "input": text,
-            "voice_id": voice_id,
-            "response_format": "wav",
-        }
+        """Query Voicebox API (supports /v1/audio/speech, /v1/audio/voicebox/synthesize, and /api/generate)."""
         headers = {}
         api_key = getattr(get_settings(), "voicebox_api_key", None)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
 
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(url, json=payload, headers=headers)
-            resp.raise_for_status()
-            data = resp.content
+        clean_base = base_url.rstrip("/")
+        endpoints = [
+            (f"{clean_base}/v1/audio/speech", {"input": text, "voice": voice_id, "model": "voicebox", "response_format": "wav"}),
+            (f"{clean_base}/v1/audio/voicebox/synthesize", {"input": text, "voice_id": voice_id, "response_format": "wav"}),
+            (f"{clean_base}/api/generate", {"text": text, "voice_id": voice_id, "format": "wav"}),
+        ]
 
-        duration = _estimate_duration_from_wav(data) or _estimate_duration_from_text(text)
-        return AudioFile(
-            data=data,
-            format="wav",
-            duration_seconds=duration,
-            content_type="audio/wav",
-        )
+        async with httpx.AsyncClient(timeout=180) as client:
+            last_err = None
+            for url, payload in endpoints:
+                try:
+                    resp = await client.post(url, json=payload, headers=headers)
+                    if resp.status_code == 200:
+                        data = resp.content
+                        duration = _estimate_duration_from_wav(data) or _estimate_duration_from_text(text)
+                        return AudioFile(
+                            data=data,
+                            format="wav",
+                            duration_seconds=duration,
+                            content_type="audio/wav",
+                        )
+                except Exception as exc:
+                    last_err = exc
+                    continue
+
+        if last_err:
+            raise last_err
+        raise ValidationError(f"Could not synthesize speech via Voicebox endpoint at {base_url}")
 
     def _synthesize_voicebox_cli(self, binary: str, text: str, voice_id: str) -> AudioFile:
         with tempfile.TemporaryDirectory() as tmp:

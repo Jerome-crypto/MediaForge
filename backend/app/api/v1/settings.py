@@ -17,6 +17,7 @@ class AISettingsResponse(BaseModel):
     llm_model: str
     has_api_key: bool
     whisper_provider: str
+    voicebox_base_url: str = ""
     available_providers: list[dict[str, str]]
     preset_models: dict[str, list[str]]
 
@@ -27,6 +28,7 @@ class UpdateAISettingsRequest(BaseModel):
     llm_base_url: str | None = None
     llm_model: str | None = None
     whisper_provider: Literal["groq", "local"] | None = None
+    voicebox_base_url: str | None = None
 
 
 class TestConnectionResponse(BaseModel):
@@ -52,6 +54,7 @@ def get_ai_settings() -> AISettingsResponse:
         llm_model=settings.llm_model,
         has_api_key=has_key,
         whisper_provider=settings.whisper_provider,
+        voicebox_base_url=settings.voicebox_base_url,
         available_providers=[
             {"id": "grok", "name": "xAI (Grok 2 / Grok Vision)", "badge": "xAI Intelligence"},
             {"id": "groq", "name": "Groq Cloud API (Fast & Free Tier)", "badge": "Recommended"},
@@ -79,6 +82,7 @@ def update_ai_settings(req: UpdateAISettingsRequest) -> AISettingsResponse:
         base_url=req.llm_base_url,
         model=req.llm_model,
         whisper_provider=req.whisper_provider,
+        voicebox_base_url=req.voicebox_base_url,
     )
     return get_ai_settings()
 

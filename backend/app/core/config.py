@@ -181,6 +181,8 @@ def _load_ai_settings_overrides(settings: Settings) -> None:
                 settings.llm_model = data["llm_model"]
             if data.get("whisper_provider"):
                 settings.whisper_provider = data["whisper_provider"]
+            if data.get("voicebox_base_url"):
+                settings.voicebox_base_url = data["voicebox_base_url"]
             if data.get("llm_api_key"):
                 settings.llm_api_key = data["llm_api_key"]
                 if settings.llm_provider_type in ("grok", "xai"):
@@ -201,6 +203,7 @@ def persist_ai_settings_overrides(
     base_url: str | None = None,
     model: str | None = None,
     whisper_provider: str | None = None,
+    voicebox_base_url: str | None = None,
 ) -> Settings:
     import json
     from pathlib import Path
@@ -226,6 +229,9 @@ def persist_ai_settings_overrides(
     if whisper_provider is not None:
         settings.whisper_provider = whisper_provider
         data["whisper_provider"] = whisper_provider
+    if voicebox_base_url is not None:
+        settings.voicebox_base_url = voicebox_base_url
+        data["voicebox_base_url"] = voicebox_base_url
 
     if api_key is not None and api_key.strip():
         clean_key = api_key.strip()
