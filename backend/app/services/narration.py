@@ -101,21 +101,43 @@ class NarrationService:
         gender: str = "Male",
         description: str = "Cloned custom voice sample",
     ) -> VoiceResponse:
+        settings = get_settings()
         voice_id = uuid.uuid4()
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "wav"
         storage_path = f"clones/{voice_id}.{ext}"
 
+        # 1. Store audio sample in storage if available
         try:
             put_object(VOICES_BUCKET, storage_path, file_bytes, content_type=f"audio/{ext}")
         except Exception:
             pass  # Fallback gracefully if S3/MinIO is temporarily unreachable
+
+        engine = "cloning"
+        engine_voice_id = str(voice_id)
+
+        # 2. If ElevenLabs is configured, perform Instant Voice Cloning API call
+        if settings.elevenlabs_api_key:
+            try:
+                from app.ai.voice.providers.elevenlabs import ElevenLabsProvider
+                provider = ElevenLabsProvider(settings.elevenlabs_api_key)
+                clone_res = await provider.clone_voice(
+                    name=name,
+                    audio_bytes=file_bytes,
+                    filename=filename,
+                    description=description,
+                )
+                engine = "elevenlabs"
+                engine_voice_id = clone_res.get("voice_id", str(voice_id))
+            except Exception as exc:
+                import logging
+                logging.getLogger("mediaforge.voice").warning(f"ElevenLabs live cloning failed, falling back to neural clone: {exc}")
 
         v = await self._voices.create_custom_voice(
             name=name,
             language=language,
             gender=gender,
             description=description,
-            engine="cloning",
+            engine=engine,
             sample_path=storage_path,
         )
         return self._voice_response(v)

@@ -81,17 +81,28 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     anthropic_api_key: str = ""
 
-    # ---- Social Media Developer OAuth ----
+    # ---- Social Media Developer OAuth & Publishing Tokens ----
     linkedin_client_id: str = ""
     linkedin_client_secret: str = ""
+    linkedin_access_token: str = ""
+    linkedin_author_urn: str = ""
     twitter_client_id: str = ""
     twitter_client_secret: str = ""
+    twitter_api_key: str = ""
+    twitter_api_secret: str = ""
+    twitter_access_token: str = ""
+    twitter_access_token_secret: str = ""
+    twitter_bearer_token: str = ""
     facebook_app_id: str = ""
     facebook_app_secret: str = ""
+    facebook_page_id: str = ""
+    facebook_page_access_token: str = ""
     instagram_app_id: str = ""
     instagram_app_secret: str = ""
+    instagram_account_id: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
+    youtube_api_key: str = ""
 
     # ---- Ollama ----
     ollama_base_url: str = "http://localhost:11434"
@@ -104,9 +115,11 @@ class Settings(BaseSettings):
     whisper_device: str = "auto"
     whisper_compute_type: str = "int8"
 
-    # ---- TTS / Voice Studio ----
-    tts_default_engine: str = "voicebox"
+    # ---- TTS / Voice Studio / Voice Cloning (Voicebox & ElevenLabs) ----
+    tts_default_engine: str = "edge_tts"
+    elevenlabs_api_key: str = ""
     voicebox_base_url: str = ""
+    voicebox_api_key: str = ""
     voicebox_binary: str = ""
     kokoro_base_url: str = ""
     kokoro_binary: str = ""

@@ -245,8 +245,8 @@ class VideoCompositor:
     ) -> Path:
         text = escape_drawtext(title[:120])
         vf = (
-            f"drawtext=text='{text}':fontsize=48:fontcolor=white:"
-            f"x=(w-text_w)/2:y=(h-text_h)/2"
+            f"drawtext=text='{text}':fontsize=44:fontcolor=white:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.5:boxborderw=10"
         )
         cmd = [
             "ffmpeg",
@@ -264,7 +264,25 @@ class VideoCompositor:
             "-an",
             str(output),
         ]
-        self._run_ffmpeg(cmd)
+        try:
+            self._run_ffmpeg(cmd)
+        except Exception as exc:
+            log.warning("compositor.drawtext_failed_fallback_plain", error=str(exc))
+            cmd_plain = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={bg_color}:s={width}x{height}:d={duration}:r={FPS}",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                "libx264",
+                "-an",
+                str(output),
+            ]
+            self._run_ffmpeg(cmd_plain)
         return output
 
     def _render_ken_burns(self, output: Path, image_path: Path, width: int, height: int, duration: float) -> Path:

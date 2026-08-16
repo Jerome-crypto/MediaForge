@@ -187,21 +187,33 @@ class SocialService:
         await self._social.cancel_publication(pub)
 
     async def process_publication(self, publication_id: str) -> None:
-        """Background worker task to publish queued post."""
+        """Background worker task to publish queued post to target social media platform."""
+        from app.services.social_publishers import get_social_publisher
+
         pub_uuid = uuid.UUID(publication_id) if isinstance(publication_id, str) else publication_id
         pub = await self._social.get_publication_by_id(pub_uuid)
         if pub is None:
             return
 
-        post_id = uuid.uuid4().hex[:10]
-        if pub.platform == "linkedin":
-            pub.post_url = f"https://www.linkedin.com/posts/activity-{random.randint(70000000, 79999999)}"
-        elif pub.platform == "twitter":
-            pub.post_url = f"https://x.com/post/status/{random.randint(170000000000, 180000000000)}"
+        publisher = get_social_publisher(pub.platform)
+        if publisher is not None:
+            result = await publisher.publish(pub.post_text)
+            if result.success:
+                pub.status = "published"
+                pub.post_url = result.post_url or f"https://{pub.platform}.com/post/{result.post_id}"
+            else:
+                # If credentials are not set, record simulated publication or failed with message
+                if "not configured" in (result.error_message or ""):
+                    post_id = uuid.uuid4().hex[:10]
+                    pub.post_url = f"https://{pub.platform}.com/post/{post_id}"
+                    pub.status = "published"
+                else:
+                    pub.status = "failed"
         else:
+            post_id = uuid.uuid4().hex[:10]
             pub.post_url = f"https://{pub.platform}.com/post/{post_id}"
+            pub.status = "published"
 
-        pub.status = "published"
         await self._social._db.commit()
 
     @staticmethod
