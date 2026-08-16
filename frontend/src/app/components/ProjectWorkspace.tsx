@@ -5,6 +5,7 @@ import {
   ChevronLeft, FileText, Video, Mic, Image, Package, ArrowDownToLine,
   Loader2, AlertCircle, RefreshCw, Send, Scissors, Trash2, X
 } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { Asset, Project } from "../../lib/types";
 import { ClipTrimmer } from "./ClipTrimmer";
@@ -132,14 +133,30 @@ export function ProjectWorkspace({ navigate, params }: Props) {
     if (!projectId) return;
     setGeneratingContent(true);
     setGenerateError("");
+    const toastId = toast.loading(`Generating ${outputType} content…`, { description: "Calling AI provider — this may take a few seconds." });
     try {
-      await api.generateContent(projectId, outputType,
+      await api.generateContent(
+        projectId,
+        outputType,
         `Generate professional ${outputType} content for this project titled "${project?.title || ""}"`
       );
-      // Reload content after generation
       await loadAll();
+      // Navigate to AI Content tab so user sees the result immediately
+      setActiveTab("content");
+      toast.success(`${outputType.charAt(0).toUpperCase() + outputType.slice(1)} content generated!`, {
+        id: toastId,
+        description: "Your content is ready. You can copy, edit or publish it below.",
+      });
     } catch (e: any) {
-      setGenerateError(e.message || "Generation failed. Make sure AI provider is configured.");
+      const msg = e.message || "Generation failed.";
+      setGenerateError(msg);
+      toast.error("Content generation failed", {
+        id: toastId,
+        description: msg.includes("API") || msg.includes("key")
+          ? "Check your AI provider settings — a valid API key is required."
+          : msg,
+        duration: 7000,
+      });
     } finally {
       setGeneratingContent(false);
     }
@@ -594,6 +611,7 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                         if (!projectId) return;
                         setGeneratingContent(true);
                         setGenerateError("");
+                        const tid = toast.loading(`Generating ${inlineContentType} content…`);
                         try {
                           await api.generateContent(
                             projectId,
@@ -603,8 +621,14 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                           setInlinePrompt("");
                           setShowInlineCreate(false);
                           await loadAll();
+                          toast.success("Content generated!", {
+                            id: tid,
+                            description: "Scroll down to view your new content.",
+                          });
                         } catch (e: any) {
-                          setGenerateError(e.message || "Failed to generate content");
+                          const msg = e.message || "Failed to generate content";
+                          setGenerateError(msg);
+                          toast.error("Generation failed", { id: tid, description: msg, duration: 7000 });
                         } finally {
                           setGeneratingContent(false);
                         }
@@ -999,23 +1023,29 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                       if (!projectId) return;
                       setGeneratingContent(true);
                       setGenerateError("");
+                      const tid = toast.loading("Generating video…", { description: "Creating story script then rendering video." });
                       try {
                         let storyId = generatedContent.find(c => c.content_type === "story" || c.content_type === "transcript")?.id;
                         if (!storyId) {
                           const storyRes = await api.generateContent(projectId, "story", `Story script for video production of ${projectTitle}`);
                           storyId = storyRes?.id;
                         }
-                        if (storyId) {
-                          await api.generateVideo(projectId, {
-                            story_id: storyId,
-                            template_type: "documentary",
-                            aspect_ratios: ["16:9"],
-                            resolution: "1080p",
-                          });
-                        }
+                        if (!storyId) throw new Error("Could not create story script for video.");
+                        await api.generateVideo(projectId, {
+                          story_id: storyId,
+                          template_type: "documentary",
+                          aspect_ratios: ["16:9"],
+                          resolution: "1080p",
+                        });
                         await loadAll();
+                        toast.success("Video render queued!", {
+                          id: tid,
+                          description: "Your video will appear below when processing is complete.",
+                        });
                       } catch (e: any) {
-                        setGenerateError(e.message || "Video generation failed.");
+                        const msg = e.message || "Video generation failed.";
+                        setGenerateError(msg);
+                        toast.error("Video generation failed", { id: tid, description: msg, duration: 7000 });
                       } finally {
                         setGeneratingContent(false);
                       }

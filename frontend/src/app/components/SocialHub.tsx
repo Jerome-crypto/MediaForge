@@ -5,6 +5,7 @@ import {
   Linkedin, Twitter, Facebook, Instagram, Youtube, RefreshCw,
   Layers, Edit3, BarChart3, Image, Video, Link2, AtSign, Hash
 } from "lucide-react";
+import { toast } from "sonner";
 import { NavigateFn } from "../App";
 import { api } from "../../lib/api";
 import type { SocialAccount, SocialPublication } from "../../lib/types";
@@ -13,29 +14,28 @@ interface Props { navigate: NavigateFn; }
 
 type Tab = "channels" | "compose" | "queue";
 
-// ── Platform config ──────────────────────────────────────────
 const PLATFORMS = [
-  { id: "linkedin",  label: "LinkedIn",   icon: Linkedin,  color: "#0077B5", bg: "#E8F4FB", charLimit: 3000 },
-  { id: "twitter",   label: "X / Twitter",icon: Twitter,   color: "#1DA1F2", bg: "#E8F5FD", charLimit: 280  },
-  { id: "facebook",  label: "Facebook",   icon: Facebook,  color: "#1877F2", bg: "#E8F0FE", charLimit: 63206},
-  { id: "instagram", label: "Instagram",  icon: Instagram, color: "#E1306C", bg: "#FDE8F0", charLimit: 2200 },
-  { id: "youtube",   label: "YouTube",    icon: Youtube,   color: "#FF0000", bg: "#FFE8E8", charLimit: 5000 },
-  { id: "tiktok",    label: "TikTok",     icon: Video,     color: "#010101", bg: "#F0F0F0", charLimit: 2200 },
+  { id: "linkedin",  label: "LinkedIn",    icon: Linkedin,  color: "#0077B5", bg: "#E8F4FB", charLimit: 3000 },
+  { id: "twitter",   label: "X / Twitter", icon: Twitter,   color: "#1DA1F2", bg: "#E8F5FD", charLimit: 280  },
+  { id: "facebook",  label: "Facebook",    icon: Facebook,  color: "#1877F2", bg: "#E8F0FE", charLimit: 63206 },
+  { id: "instagram", label: "Instagram",   icon: Instagram, color: "#E1306C", bg: "#FDE8F0", charLimit: 2200 },
+  { id: "youtube",   label: "YouTube",     icon: Youtube,   color: "#FF0000", bg: "#FFE8E8", charLimit: 5000 },
+  { id: "tiktok",    label: "TikTok",      icon: Video,     color: "#010101", bg: "#F0F0F0", charLimit: 2200 },
 ];
 
 function getPlatform(id: string) {
   return PLATFORMS.find(p => p.id === id) || { id, label: id, icon: Globe, color: "#64748B", bg: "#F1F5F9", charLimit: 2200 };
 }
 
-// ── Status badge ─────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { label: string; bg: string; color: string }> = {
-    connected:   { label: "Connected",   bg: "#F0FDF4", color: "#15803D" },
-    disconnected:{ label: "Disconnected",bg: "#FEF2F2", color: "#DC2626" },
-    published:   { label: "Published",   bg: "#F0FDF4", color: "#15803D" },
-    scheduled:   { label: "Scheduled",   bg: "#FFFBEB", color: "#D97706" },
-    failed:      { label: "Failed",      bg: "#FEF2F2", color: "#DC2626" },
-    pending:     { label: "Pending",     bg: "#F0F9FF", color: "#0284C7" },
+    connected:    { label: "Connected",    bg: "#F0FDF4", color: "#15803D" },
+    disconnected: { label: "Disconnected", bg: "#FEF2F2", color: "#DC2626" },
+    published:    { label: "Published",    bg: "#F0FDF4", color: "#15803D" },
+    scheduled:    { label: "Scheduled",    bg: "#FFFBEB", color: "#D97706" },
+    failed:       { label: "Failed",       bg: "#FEF2F2", color: "#DC2626" },
+    pending:      { label: "Pending",      bg: "#F0F9FF", color: "#0284C7" },
+    queued:       { label: "Queued",       bg: "#F0F9FF", color: "#0284C7" },
   };
   const s = map[status] || { label: status, bg: "#F8FAFC", color: "#64748B" };
   return (
@@ -52,7 +52,6 @@ function ChannelsTab() {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     api.listSocialAccounts()
@@ -65,45 +64,64 @@ function ChannelsTab() {
 
   const handleConnect = async (platId: string) => {
     setConnecting(platId);
-    setError("");
     try {
       const res = await api.getSocialOAuthUrl(platId);
-      if (res.url && !res.url.includes("demo_")) {
-        const popup = window.open(res.url, `${platId}-oauth`, "width=600,height=700,left=100,top=100");
+
+      // If we have a real OAuth URL (not a demo placeholder), open the popup
+      const isReal = res.url && !res.url.includes("demo_") &&
+        !res.client_id?.includes("demo_");
+
+      if (isReal) {
+        const popup = window.open(res.url, `${platId}-oauth`, "width=620,height=720,left=100,top=80");
+        if (!popup) {
+          toast.error("Popup blocked", { description: "Please allow popups for this site and try again." });
+          setConnecting(null);
+          return;
+        }
         const handler = (ev: MessageEvent) => {
           if (ev.data?.type === "SOCIAL_CONNECTED") {
-            api.listSocialAccounts().then(r => setAccounts(r.items || [])).catch(() => {});
+            api.listSocialAccounts()
+              .then(r => setAccounts(r.items || []))
+              .catch(() => {});
             window.removeEventListener("message", handler);
-            popup?.close();
+            popup.close();
+            toast.success(`${getPlatform(platId).label} connected!`);
           }
         };
         window.addEventListener("message", handler);
+        // Clean up listener after 5 minutes
+        setTimeout(() => window.removeEventListener("message", handler), 300_000);
       } else {
-        const acc = await api.connectSocialAccount(platId, `@creator_${platId}`);
-        setAccounts(prev => [acc, ...prev.filter(a => a.id !== acc.id)]);
+        // OAuth credentials not yet configured for this platform
+        toast.error(`${getPlatform(platId).label} OAuth not configured`, {
+          description: "Add your platform API credentials in Settings → Integrations to enable real OAuth.",
+          duration: 6000,
+        });
       }
-    } catch {
-      try {
-        const acc = await api.connectSocialAccount(platId, `@creator_${platId}`);
-        setAccounts(prev => [acc, ...prev.filter(a => a.id !== acc.id)]);
-      } catch (e: any) {
-        setError(e.message || `Failed to connect ${platId}`);
-      }
+    } catch (e: any) {
+      toast.error(`Failed to connect ${getPlatform(platId).label}`, {
+        description: e.message || "Please check your network and try again.",
+      });
     } finally {
       setConnecting(null);
     }
   };
 
-  const handleDisconnect = async (accId: string) => {
+  const handleDisconnect = async (accId: string, platform: string) => {
     setDisconnecting(accId);
     try {
       await api.disconnectSocialAccount(accId);
       setAccounts(prev => prev.filter(a => a.id !== accId));
+      toast.success(`${getPlatform(platform).label} disconnected`);
     } catch (e: any) {
-      setError(e.message || "Failed to disconnect");
+      toast.error("Failed to disconnect", { description: e.message });
     } finally {
       setDisconnecting(null);
     }
+  };
+
+  const handleReconnect = async (platform: string) => {
+    await handleConnect(platform);
   };
 
   if (loading) return (
@@ -114,12 +132,6 @@ function ChannelsTab() {
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2 text-sm text-red-700">
-          <AlertCircle size={15} /> {error}
-        </div>
-      )}
-
       {/* Connected accounts */}
       {accounts.length > 0 && (
         <div>
@@ -135,25 +147,20 @@ function ChannelsTab() {
                   className="flex items-center gap-4 p-4 rounded-2xl border transition-all hover:shadow-sm"
                   style={{ background: "white", borderColor: "#E2E8F0" }}
                 >
-                  {/* Platform avatar */}
                   <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
                     style={{ background: plat.bg }}>
                     <Icon size={22} style={{ color: plat.color }} />
                   </div>
-
-                  {/* Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm text-slate-900 truncate">{plat.label}</span>
                       <StatusBadge status="connected" />
                     </div>
-                    <div className="text-xs text-slate-500 truncate mt-0.5">{acc.handle}</div>
+                    <div className="text-xs text-slate-500 truncate mt-0.5">{acc.handle || acc.account_name}</div>
                   </div>
-
-                  {/* Actions */}
                   <div className="flex items-center gap-2 shrink-0">
                     <button
-                      onClick={() => handleConnect(acc.platform)}
+                      onClick={() => handleReconnect(acc.platform)}
                       disabled={connecting === acc.platform}
                       className="p-2 rounded-xl hover:bg-slate-100 transition-all text-slate-400 hover:text-slate-600"
                       title="Reconnect"
@@ -163,7 +170,7 @@ function ChannelsTab() {
                         : <RefreshCw size={15} />}
                     </button>
                     <button
-                      onClick={() => handleDisconnect(acc.id)}
+                      onClick={() => handleDisconnect(acc.id, acc.platform)}
                       disabled={disconnecting === acc.id}
                       className="p-2 rounded-xl hover:bg-red-50 transition-all text-slate-400 hover:text-red-500"
                       title="Disconnect"
@@ -180,13 +187,14 @@ function ChannelsTab() {
         </div>
       )}
 
-      {/* All platforms — connect new */}
+      {/* Connect platforms */}
       <div>
-        <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">
+        <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-2">
           {accounts.length > 0 ? "Add More Channels" : "Connect Your Channels"}
         </h2>
         <p className="text-xs text-slate-500 mb-4">
           Connect your social media accounts to publish and schedule posts directly from MediaForge.
+          OAuth credentials must be configured in Settings for each platform.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -196,7 +204,7 @@ function ChannelsTab() {
             const Icon = plat.icon;
             return (
               <div key={plat.id}
-                className="flex items-center gap-3 p-4 rounded-2xl border"
+                className="flex items-center gap-3 p-4 rounded-2xl border transition-all"
                 style={{
                   background: isConnected ? plat.bg : "white",
                   borderColor: isConnected ? plat.color + "40" : "#E2E8F0",
@@ -206,23 +214,19 @@ function ChannelsTab() {
                   style={{ background: isConnected ? "white" : plat.bg }}>
                   <Icon size={20} style={{ color: plat.color }} />
                 </div>
-
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-sm text-slate-900 truncate">{plat.label}</div>
                   <div className="text-[11px] text-slate-400 truncate">
                     {isConnected ? "Account linked" : "Click to connect"}
                   </div>
                 </div>
-
                 {isConnected ? (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <CheckCircle2 size={16} style={{ color: "#15803D" }} />
-                  </div>
+                  <CheckCircle2 size={18} style={{ color: "#15803D" }} className="shrink-0" />
                 ) : (
                   <button
                     onClick={() => handleConnect(plat.id)}
                     disabled={isConnecting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 shrink-0 disabled:opacity-60"
                     style={{ background: plat.color }}
                   >
                     {isConnecting
@@ -237,17 +241,17 @@ function ChannelsTab() {
         </div>
       </div>
 
-      {/* Tips */}
+      {/* Info */}
       <div className="p-4 rounded-2xl" style={{ background: "#F0FDF4", border: "1px solid #BBF7D0" }}>
         <div className="flex items-start gap-3">
           <div className="w-8 h-8 rounded-xl bg-emerald-200 flex items-center justify-center shrink-0">
             <Zap size={16} style={{ color: "#15803D" }} />
           </div>
           <div>
-            <div className="text-sm font-bold text-emerald-900 mb-1">Pro tip</div>
+            <div className="text-sm font-bold text-emerald-900 mb-1">Publishing pipeline</div>
             <div className="text-xs text-emerald-800 leading-relaxed">
-              Connect multiple channels at once to publish your content to all platforms simultaneously.
-              MediaForge automatically adapts your post format for each platform.
+              Each platform requires OAuth app credentials configured in <strong>Settings → Integrations</strong>.
+              Once connected, MediaForge queues your post and publishes through the platform's official API.
             </div>
           </div>
         </div>
@@ -272,7 +276,6 @@ function ComposeTab() {
   });
   const [publishing, setPublishing] = useState(false);
   const [publications, setPublications] = useState<SocialPublication[]>([]);
-  const [error, setError] = useState("");
   const [activePreview, setActivePreview] = useState<string | null>(null);
 
   useEffect(() => {
@@ -295,16 +298,22 @@ function ComposeTab() {
     : 2200;
 
   const handlePublish = async () => {
-    if (!postText.trim()) { setError("Write something first."); return; }
-    if (selectedIds.length === 0) { setError("Select at least one channel."); return; }
+    if (!postText.trim()) { toast.error("Post content is empty", { description: "Write something before publishing." }); return; }
+    if (selectedIds.length === 0) { toast.error("No channel selected", { description: "Select at least one channel to publish to." }); return; }
+    if (postText.length > smallestLimit) { toast.error("Post too long", { description: `Shorten to ${smallestLimit} characters for the selected channels.` }); return; }
+
     setPublishing(true);
-    setError("");
     try {
       const scheduledIso = mode === "schedule" ? new Date(scheduledDate).toISOString() : undefined;
       const res = await api.publishSocialContent("", postText, selectedIds, undefined, undefined, scheduledIso);
       setPublications(res.publications);
+      if (mode === "schedule") {
+        toast.success("Post scheduled!", { description: `Queued for ${res.publications.length} channel(s).` });
+      } else {
+        toast.success("Post submitted!", { description: `Published to ${res.publications.length} channel(s) — processing in background.` });
+      }
     } catch (e: any) {
-      setError(e.message || "Publishing failed.");
+      toast.error("Publishing failed", { description: e.message || "Please try again." });
     } finally {
       setPublishing(false);
     }
@@ -318,12 +327,12 @@ function ComposeTab() {
       </div>
       <div>
         <h2 className="text-xl font-bold text-slate-900 mb-2">
-          {mode === "schedule" ? "Scheduled!" : "Published!"}
+          {mode === "schedule" ? "Scheduled!" : "Submitted!"}
         </h2>
         <p className="text-sm text-slate-500">
           {mode === "schedule"
             ? `Your post is queued for ${publications.length} channel(s).`
-            : `Your post is live on ${publications.length} channel(s).`}
+            : `Your post is being published to ${publications.length} channel(s).`}
         </p>
       </div>
       <div className="w-full space-y-2">
@@ -339,12 +348,7 @@ function ComposeTab() {
                 </div>
                 <span className="text-sm font-semibold text-slate-900 capitalize">{plat.label}</span>
               </div>
-              {pub.post_url
-                ? <a href={pub.post_url} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-emerald-700 font-semibold hover:underline">
-                    View <ExternalLink size={11} />
-                  </a>
-                : <span className="text-xs text-amber-600 font-semibold">⏰ Scheduled</span>}
+              <StatusBadge status={pub.status || (mode === "schedule" ? "scheduled" : "queued")} />
             </div>
           );
         })}
@@ -354,7 +358,7 @@ function ComposeTab() {
         className="px-6 py-2.5 rounded-xl text-sm font-semibold text-white"
         style={{ background: "#15803D" }}
       >
-        Create Another Post
+        Compose Another Post
       </button>
     </div>
   );
@@ -363,23 +367,17 @@ function ComposeTab() {
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Left — Composer */}
       <div className="space-y-5">
-        {/* Channel Selector */}
+        {/* Channel selector */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-            Post To
-          </label>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Post To</label>
           {loadingAccounts ? (
             <div className="flex gap-2">
-              {[1,2,3].map(i => (
-                <div key={i} className="w-10 h-10 rounded-xl bg-slate-100 animate-pulse" />
-              ))}
+              {[1,2,3].map(i => <div key={i} className="w-10 h-10 rounded-xl bg-slate-100 animate-pulse" />)}
             </div>
           ) : accounts.length === 0 ? (
             <div className="p-4 rounded-2xl border border-dashed border-slate-300 text-center">
               <p className="text-sm text-slate-500 mb-2">No channels connected yet.</p>
-              <button className="text-sm font-semibold text-emerald-700">
-                → Go to Channels to connect
-              </button>
+              <p className="text-xs text-slate-400">Go to the <strong>Channels</strong> tab to connect your accounts.</p>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -411,58 +409,44 @@ function ComposeTab() {
           )}
         </div>
 
-        {/* Text Editor */}
+        {/* Text editor */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Post Content
-            </label>
-            <span
-              className="text-xs font-mono"
-              style={{ color: postText.length > smallestLimit ? "#DC2626" : "#94A3B8" }}
-            >
+            <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">Post Content</label>
+            <span className="text-xs font-mono"
+              style={{ color: postText.length > smallestLimit ? "#DC2626" : "#94A3B8" }}>
               {postText.length} / {smallestLimit}
             </span>
           </div>
           <textarea
             value={postText}
             onChange={e => setPostText(e.target.value)}
-            placeholder="What's on your mind? Write your post here..."
+            placeholder="Write your post here…"
             rows={6}
             className="w-full px-4 py-3 rounded-2xl border text-sm text-slate-900 resize-none focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
             style={{ borderColor: "#E2E8F0", background: "white", lineHeight: 1.6 }}
           />
-
-          {/* Toolbar */}
           <div className="flex items-center gap-2 mt-2">
-            <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all" title="Add image">
-              <Image size={15} />
-            </button>
-            <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all" title="Add video">
-              <Video size={15} />
-            </button>
-            <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all" title="Add link">
-              <Link2 size={15} />
-            </button>
-            <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all" title="Mention">
-              <AtSign size={15} />
-            </button>
-            <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all" title="Hashtag">
-              <Hash size={15} />
-            </button>
+            {[
+              { icon: Image, title: "Add image" },
+              { icon: Video, title: "Add video" },
+              { icon: Link2, title: "Add link" },
+              { icon: AtSign, title: "Mention" },
+              { icon: Hash, title: "Hashtag" },
+            ].map(({ icon: Icon, title }) => (
+              <button key={title} title={title}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-all">
+                <Icon size={15} />
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Publish Mode */}
+        {/* Publish mode */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-            When to Post
-          </label>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">When to Post</label>
           <div className="grid grid-cols-2 gap-2 p-1 rounded-xl" style={{ background: "#F1F5F9" }}>
-            {[
-              { id: "now", label: "⚡ Publish Now" },
-              { id: "schedule", label: "📅 Schedule" },
-            ].map(m => (
+            {[{ id: "now", label: "⚡ Publish Now" }, { id: "schedule", label: "📅 Schedule" }].map(m => (
               <button
                 key={m.id}
                 onClick={() => setMode(m.id as any)}
@@ -477,7 +461,6 @@ function ComposeTab() {
               </button>
             ))}
           </div>
-
           {mode === "schedule" && (
             <div className="mt-3 p-4 rounded-2xl" style={{ background: "#FFFBEB", border: "1px solid #FDE68A" }}>
               <label className="block text-xs font-bold text-amber-800 mb-2">
@@ -498,12 +481,6 @@ function ComposeTab() {
           )}
         </div>
 
-        {error && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2 text-sm text-red-700">
-            <AlertCircle size={14} /> {error}
-          </div>
-        )}
-
         {/* Publish button */}
         <button
           onClick={handlePublish}
@@ -519,27 +496,22 @@ function ComposeTab() {
         </button>
       </div>
 
-      {/* Right — Platform Preview */}
+      {/* Right — Preview */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-            Post Preview
-          </label>
+          <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">Post Preview</label>
           {selectedAccounts.length > 1 && (
             <div className="flex gap-1">
               {selectedAccounts.map(acc => {
                 const plat = getPlatform(acc.platform);
                 const Icon = plat.icon;
                 return (
-                  <button
-                    key={acc.id}
-                    onClick={() => setActivePreview(acc.id)}
+                  <button key={acc.id} onClick={() => setActivePreview(acc.id)}
                     className="w-7 h-7 rounded-lg flex items-center justify-center transition-all"
                     style={{
                       background: activePreview === acc.id ? plat.bg : "#F1F5F9",
                       border: activePreview === acc.id ? `1.5px solid ${plat.color}` : "1.5px solid transparent",
-                    }}
-                  >
+                    }}>
                     <Icon size={13} style={{ color: plat.color }} />
                   </button>
                 );
@@ -557,43 +529,33 @@ function ComposeTab() {
           const previewAcc = selectedAccounts.find(a => a.id === activePreview) || selectedAccounts[0];
           const plat = getPlatform(previewAcc.platform);
           const Icon = plat.icon;
-          const charUsed = postText.length;
-          const charLimit = plat.charLimit;
-          const overLimit = charUsed > charLimit;
+          const overLimit = postText.length > plat.charLimit;
           return (
             <div className="rounded-2xl border overflow-hidden" style={{ borderColor: "#E2E8F0", background: "white" }}>
-              {/* Platform bar */}
               <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: "#E2E8F0", background: plat.bg }}>
                 <Icon size={16} style={{ color: plat.color }} />
                 <span className="text-sm font-bold" style={{ color: plat.color }}>{plat.label}</span>
-                <span className="text-xs text-slate-400 ml-auto">{previewAcc.handle}</span>
+                <span className="text-xs text-slate-400 ml-auto">{previewAcc.handle || previewAcc.account_name}</span>
               </div>
-
-              {/* Post mock */}
               <div className="p-4">
                 <div className="flex items-center gap-3 mb-3">
                   <div className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                    style={{ background: plat.color }}>
-                    MF
-                  </div>
+                    style={{ background: plat.color }}>MF</div>
                   <div>
                     <div className="text-sm font-bold text-slate-900">MediaForge Creator</div>
-                    <div className="text-xs text-slate-400">{previewAcc.handle} · Just now</div>
+                    <div className="text-xs text-slate-400">Just now</div>
                   </div>
                 </div>
-
                 <p className="text-sm text-slate-900 whitespace-pre-wrap leading-relaxed min-h-[80px]">
                   {postText || <span className="text-slate-300 italic">Your post will appear here…</span>}
                 </p>
-
-                {/* Char counter */}
                 <div className="mt-3 flex items-center justify-between pt-3 border-t" style={{ borderColor: "#F1F5F9" }}>
                   <span className="text-[11px]" style={{ color: overLimit ? "#DC2626" : "#94A3B8" }}>
-                    {charUsed}/{charLimit} characters
+                    {postText.length}/{plat.charLimit}
                   </span>
                   {overLimit && (
                     <span className="text-[11px] font-semibold text-red-600">
-                      ⚠ Over limit by {charUsed - charLimit}
+                      ⚠ Over by {postText.length - plat.charLimit}
                     </span>
                   )}
                 </div>
@@ -602,7 +564,6 @@ function ComposeTab() {
           );
         })()}
 
-        {/* Best posting times hint */}
         <div className="mt-4 p-3 rounded-2xl" style={{ background: "#F8FAFC", border: "1.5px solid #E2E8F0" }}>
           <div className="flex items-center gap-2 mb-1">
             <BarChart3 size={14} style={{ color: "#15803D" }} />
@@ -621,25 +582,53 @@ function ComposeTab() {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// QUEUE TAB
+// QUEUE TAB — real data from /social/queue
 // ═══════════════════════════════════════════════════════════════
 function QueueTab() {
-  const [publications, setPublications] = useState<SocialPublication[]>([]);
+  const [queue, setQueue] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Try to load scheduled/published queue — graceful fallback
-    (async () => {
-      try {
-        // Use a dummy projectId to get any cached publications — could be enhanced later
-        const res = await api.publishSocialContent("__queue__", "__list__", [], undefined, undefined, undefined);
-        setPublications(res.publications || []);
-      } catch {
-        setPublications([]);
-      }
+  const loadQueue = async () => {
+    setLoading(true);
+    try {
+      const items = await api.listSocialQueue();
+      setQueue(Array.isArray(items) ? items : []);
+    } catch {
+      setQueue([]);
+    } finally {
       setLoading(false);
-    })();
-  }, []);
+    }
+  };
+
+  useEffect(() => { loadQueue(); }, []);
+
+  const handleRetry = async (pubId: string, platform: string) => {
+    setRetrying(pubId);
+    try {
+      const updated = await api.retryPublication(pubId);
+      setQueue(prev => prev.map(p => p.id === pubId ? { ...p, ...updated } : p));
+      toast.success(`Retrying ${getPlatform(platform).label} post…`);
+    } catch (e: any) {
+      toast.error("Retry failed", { description: e.message });
+    } finally {
+      setRetrying(null);
+    }
+  };
+
+  const handleCancel = async (pubId: string, platform: string) => {
+    setCancelling(pubId);
+    try {
+      await api.deletePublication(pubId);
+      setQueue(prev => prev.filter(p => p.id !== pubId));
+      toast.success(`${getPlatform(platform).label} post cancelled`);
+    } catch (e: any) {
+      toast.error("Cancel failed", { description: e.message });
+    } finally {
+      setCancelling(null);
+    }
+  };
 
   if (loading) return (
     <div className="flex justify-center py-20">
@@ -647,66 +636,57 @@ function QueueTab() {
     </div>
   );
 
-  // Generate some demo queue items for UX demonstration
-  const demoQueue = [
-    { id: "q1", platform: "linkedin", status: "scheduled", post_url: null, scheduled_for: "2026-08-17T09:00:00Z", preview: "Excited to share our latest project update! Check out what we've been building at MediaForge..." },
-    { id: "q2", platform: "twitter",  status: "published", post_url: "#",   scheduled_for: "2026-08-15T12:00:00Z", preview: "🚀 New feature alert! AI-powered video editing is now live. Drop a comment with your thoughts! #MediaForge" },
-    { id: "q3", platform: "instagram",status: "scheduled", post_url: null, scheduled_for: "2026-08-17T18:00:00Z", preview: "Behind the scenes of how we create content with AI. Swipe to see the full process ✨" },
-    { id: "q4", platform: "facebook", status: "failed",    post_url: null, scheduled_for: "2026-08-14T09:00:00Z", preview: "Join us for a live demo of MediaForge's newest AI tools! Comment below to register..." },
-  ];
-
-  const queueData = publications.length > 0 ? publications.map((p: any) => ({ ...p, preview: "Published post" })) : demoQueue;
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-          Upcoming & Recent Posts ({queueData.length})
+          Posts ({queue.length})
         </h2>
-        <button className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1">
-          <Calendar size={13} /> Calendar View
+        <button
+          onClick={loadQueue}
+          className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1"
+        >
+          <RefreshCw size={12} /> Refresh
         </button>
       </div>
 
-      {queueData.length === 0 ? (
+      {queue.length === 0 ? (
         <div className="py-16 text-center">
           <Calendar size={36} className="mx-auto mb-3" style={{ color: "#CBD5E1" }} />
-          <p className="text-slate-500 text-sm">No posts queued yet.</p>
-          <p className="text-slate-400 text-xs mt-1">Compose and schedule posts to see them here.</p>
+          <p className="text-slate-500 text-sm">No posts in the queue yet.</p>
+          <p className="text-slate-400 text-xs mt-1">Go to Compose & Schedule to create your first post.</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {queueData.map((item: any) => {
+          {queue.map((item: any) => {
             const plat = getPlatform(item.platform);
             const Icon = plat.icon;
-            const scheduledDate = item.scheduled_for
-              ? new Date(item.scheduled_for).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+            const dateStr = item.scheduled_at || item.published_at
+              ? new Date(item.scheduled_at || item.published_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
               : "—";
-
             return (
               <div key={item.id}
                 className="p-4 rounded-2xl border bg-white transition-all hover:shadow-sm"
                 style={{ borderColor: "#E2E8F0" }}
               >
                 <div className="flex items-start gap-3">
-                  {/* Platform icon */}
                   <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                     style={{ background: plat.bg }}>
                     <Icon size={18} style={{ color: plat.color }} />
                   </div>
-
-                  {/* Content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <span className="text-sm font-semibold text-slate-900 truncate">{plat.label}</span>
+                      <span className="text-sm font-semibold text-slate-900">{plat.label}</span>
                       <StatusBadge status={item.status} />
                     </div>
-                    <p className="text-xs text-slate-500 leading-relaxed line-clamp-2 mb-2">
-                      {item.preview}
-                    </p>
-                    <div className="flex items-center gap-3">
+                    {item.post_text && (
+                      <p className="text-xs text-slate-500 leading-relaxed line-clamp-2 mb-2">
+                        {item.post_text}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-3 flex-wrap">
                       <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                        <Clock size={11} /> {scheduledDate}
+                        <Clock size={11} /> {dateStr}
                       </span>
                       {item.post_url && item.post_url !== "#" && (
                         <a href={item.post_url} target="_blank" rel="noreferrer"
@@ -715,13 +695,23 @@ function QueueTab() {
                         </a>
                       )}
                       {item.status === "failed" && (
-                        <button className="text-[11px] font-semibold text-red-600 hover:underline flex items-center gap-1">
-                          <RefreshCw size={10} /> Retry
+                        <button
+                          onClick={() => handleRetry(item.id, item.platform)}
+                          disabled={retrying === item.id}
+                          className="text-[11px] font-semibold text-red-600 hover:underline flex items-center gap-1 disabled:opacity-50"
+                        >
+                          {retrying === item.id ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />}
+                          Retry
                         </button>
                       )}
                       {item.status === "scheduled" && (
-                        <button className="text-[11px] font-semibold text-slate-500 hover:text-red-500 flex items-center gap-1">
-                          <X size={10} /> Cancel
+                        <button
+                          onClick={() => handleCancel(item.id, item.platform)}
+                          disabled={cancelling === item.id}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-red-500 flex items-center gap-1 disabled:opacity-50"
+                        >
+                          {cancelling === item.id ? <Loader2 size={10} className="animate-spin" /> : <X size={10} />}
+                          Cancel
                         </button>
                       )}
                     </div>
@@ -743,9 +733,9 @@ export function SocialHub({ navigate }: Props) {
   const [tab, setTab] = useState<Tab>("channels");
 
   const tabs: { id: Tab; label: string; icon: typeof Share2 }[] = [
-    { id: "channels", label: "Channels",         icon: Layers },
-    { id: "compose",  label: "Compose & Schedule",icon: Edit3 },
-    { id: "queue",    label: "Queue",             icon: Calendar },
+    { id: "channels", label: "Channels",          icon: Layers },
+    { id: "compose",  label: "Compose & Schedule", icon: Edit3 },
+    { id: "queue",    label: "Queue",              icon: Calendar },
   ];
 
   return (
@@ -763,8 +753,6 @@ export function SocialHub({ navigate }: Props) {
               <p className="text-xs text-slate-500">Connect, compose, and schedule across all platforms</p>
             </div>
           </div>
-
-          {/* Tabs */}
           <div className="flex gap-0 -mb-px">
             {tabs.map(t => {
               const Icon = t.icon;
