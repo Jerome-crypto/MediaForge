@@ -154,12 +154,13 @@ async def clip_trim_asset(
 
         cmd = [
             "ffmpeg", "-y",
-            "-i", str(src),
             "-ss", str(payload.start_seconds),
+            "-i", str(src),
             "-t", str(duration),
             "-c:v", "libx264",
             "-c:a", "aac",
             "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
             str(dst),
         ]
         try:

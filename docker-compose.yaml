@@ -27,27 +27,35 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    env_file:
+      - .env
     expose:
       - "5000"
+    ports:
+      - "5000:5000"
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "true"
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      MINIO_REGION: ${MINIO_REGION}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_SECURE: "false"
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      CORS_ORIGINS: ${CORS_ORIGINS}
-      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE}
-      LLM_API_KEY: ${LLM_API_KEY}
-      LLM_MODEL: ${LLM_MODEL}
-      WHISPER_PROVIDER: ${WHISPER_PROVIDER}
+      JWT_SECRET: ${JWT_SECRET:-mediaforge-jwt-secret-production-change-me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-mediaforge-jwt-refresh-secret-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-${MEDIAFORGE_GROQ_API_KEY:-}}
+      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+      VOICEBOX_BASE_URL: ${VOICEBOX_BASE_URL:-${MEDIAFORGE_VOICEBOX_BASE_URL:-}}
+      KOKORO_BASE_URL: ${KOKORO_BASE_URL:-${MEDIAFORGE_KOKORO_BASE_URL:-}}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-${MEDIAFORGE_ELEVENLABS_API_KEY:-}}
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,26 +75,32 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    env_file:
+      - .env
     command: ["dramatiq", "app.workers.broker", "-p", "2", "-t", "2"]
     environment:
       APP_ENV: production
       RUN_MIGRATIONS: "false"
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
+      DATABASE_URL_SYNC: postgresql://${POSTGRES_USER:-mediaforge}:${POSTGRES_PASSWORD:-mediaforge}@postgres:5432/${POSTGRES_DB:-mediaforge}
       REDIS_URL: redis://redis:6379/0
       MINIO_ENDPOINT: minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      MINIO_REGION: ${MINIO_REGION}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_SECURE: "false"
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      CORS_ORIGINS: ${CORS_ORIGINS}
-      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE}
-      LLM_API_KEY: ${LLM_API_KEY}
-      LLM_MODEL: ${LLM_MODEL}
-      WHISPER_PROVIDER: ${WHISPER_PROVIDER}
+      JWT_SECRET: ${JWT_SECRET:-mediaforge-jwt-secret-production-change-me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-mediaforge-jwt-refresh-secret-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      LLM_PROVIDER_TYPE: ${LLM_PROVIDER_TYPE:-groq}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-${MEDIAFORGE_GROQ_API_KEY:-}}
+      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      WHISPER_PROVIDER: ${WHISPER_PROVIDER:-groq}
+      VOICEBOX_BASE_URL: ${VOICEBOX_BASE_URL:-${MEDIAFORGE_VOICEBOX_BASE_URL:-}}
+      KOKORO_BASE_URL: ${KOKORO_BASE_URL:-${MEDIAFORGE_KOKORO_BASE_URL:-}}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-${MEDIAFORGE_ELEVENLABS_API_KEY:-}}
     depends_on:
       backend:
         condition: service_healthy

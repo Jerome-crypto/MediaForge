@@ -12,12 +12,13 @@ def enqueue_social_publication(publication_id: str) -> None:
 def social_publication_job(publication_id: str) -> None:
     """Execute background social publication dispatch."""
     import asyncio
-    from app.db.session import async_session_factory
+    from app.db.session import get_session_factory
     from app.repositories.social import SocialRepository
     from app.services.social import SocialService
 
     async def _process():
-        async with async_session_factory() as session:
+        session_factory = get_session_factory()
+        async with session_factory() as session:
             repo = SocialRepository(session)
             service = SocialService(repo)
             await service.process_publication(publication_id)

@@ -32,7 +32,8 @@ async def test_get_voice_provider():
     assert isinstance(get_voice_provider("edge_tts"), EdgeTTSProvider)
     assert isinstance(get_voice_provider("cloning"), VoiceCloningProvider)
     assert isinstance(get_voice_provider("kokoro"), KokoroProvider)
-    assert isinstance(get_voice_provider("unknown_engine"), EdgeTTSProvider)
+    with pytest.raises(ValidationError):
+        get_voice_provider("unknown_engine")
 
 
 @pytest.mark.asyncio

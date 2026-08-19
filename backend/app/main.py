@@ -56,15 +56,15 @@ def create_app() -> FastAPI:
     )
 
     # ── CORS ─────────────────────────────────────────────────────────────────
-    # Restrict to explicit HTTP verbs + headers instead of wildcard.
-    # This prevents preflight bypass tricks (e.g. OPTIONS fishing).
+    cors_origins = settings.cors_origins
+    allow_all = "*" in cors_origins or cors_origins == ["*"]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=True,
+        allow_origins=["*"] if allow_all else cors_origins,
+        allow_credentials=not allow_all,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "Range"],
+        expose_headers=["X-Request-ID", "Content-Range", "Accept-Ranges"],
         max_age=600,
     )
 

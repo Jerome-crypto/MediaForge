@@ -142,13 +142,14 @@ class VideoRenderService:
 
     @staticmethod
     def _render_placeholder(duration: float, width: int, height: int) -> RenderOutput:
+        dur = max(float(duration or 5.0), 2.0)
         cmd = [
             "ffmpeg",
             "-y",
             "-f",
             "lavfi",
             "-i",
-            f"color=c=#1a1a2e:s={width}x{height}:d={max(duration, 1.0)}",
+            f"color=c=0x0F172A:s={width}x{height}:d={dur}",
             "-f",
             "lavfi",
             "-i",
@@ -160,13 +161,16 @@ class VideoRenderService:
             "yuv420p",
             "-c:a",
             "aac",
+            "-movflags",
+            "+faststart",
             "-f",
             "mp4",
             "pipe:1",
         ]
         try:
             result = subprocess.run(cmd, check=True, capture_output=True)
-            return RenderOutput(data=result.stdout, duration_seconds=duration)
-        except (FileNotFoundError, subprocess.CalledProcessError):
+            return RenderOutput(data=result.stdout, duration_seconds=dur)
+        except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+            log.warning("video.ffmpeg_placeholder_fallback", error=str(exc))
             placeholder = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
-            return RenderOutput(data=placeholder, duration_seconds=duration)
+            return RenderOutput(data=placeholder, duration_seconds=dur)

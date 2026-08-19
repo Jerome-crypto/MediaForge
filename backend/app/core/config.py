@@ -6,10 +6,11 @@ the backend root). Every MediaForge-specific variable is namespaced
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -44,6 +45,13 @@ class Settings(BaseSettings):
     db_echo: bool = False
     db_pool_size: int = 10
     db_max_overflow: int = 5
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _ensure_asyncpg_scheme(cls, v: object) -> object:
+        if isinstance(v, str) and v.startswith("postgresql://"):
+            return v.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return v
 
     # ---- Redis / Dramatiq ----
     redis_url: str = "redis://localhost:6379/0"
@@ -132,6 +140,73 @@ class Settings(BaseSettings):
     # ---- Logging ----
     log_level: str = "INFO"
     log_json: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_mediaforge_env_aliases(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+
+        # Map MEDIAFORGE_* env vars to settings fields if not already populated
+        alias_map = {
+            "database_url": ["MEDIAFORGE_DATABASE_URL", "DATABASE_URL"],
+            "database_url_sync": ["MEDIAFORGE_DATABASE_URL_SYNC", "DATABASE_URL_SYNC"],
+            "redis_url": ["MEDIAFORGE_REDIS_URL", "REDIS_URL"],
+            "minio_endpoint": ["MEDIAFORGE_MINIO_ENDPOINT", "MINIO_ENDPOINT"],
+            "minio_public_endpoint": ["MEDIAFORGE_MINIO_PUBLIC_ENDPOINT", "MINIO_PUBLIC_ENDPOINT"],
+            "minio_access_key": ["MEDIAFORGE_MINIO_ACCESS_KEY", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER"],
+            "minio_secret_key": ["MEDIAFORGE_MINIO_SECRET_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD"],
+            "minio_region": ["MEDIAFORGE_MINIO_REGION", "MINIO_REGION"],
+            "jwt_secret": ["MEDIAFORGE_JWT_SECRET", "JWT_SECRET"],
+            "jwt_refresh_secret": ["MEDIAFORGE_JWT_REFRESH_SECRET", "JWT_REFRESH_SECRET"],
+            "cors_origins": ["MEDIAFORGE_CORS_ORIGINS", "CORS_ORIGINS"],
+            "llm_provider_type": ["MEDIAFORGE_LLM_PROVIDER_TYPE", "LLM_PROVIDER_TYPE"],
+            "llm_api_key": ["MEDIAFORGE_LLM_API_KEY", "LLM_API_KEY"],
+            "llm_base_url": ["MEDIAFORGE_LLM_BASE_URL", "LLM_BASE_URL"],
+            "llm_model": ["MEDIAFORGE_LLM_MODEL", "LLM_MODEL"],
+            "groq_api_key": ["MEDIAFORGE_GROQ_API_KEY", "GROQ_API_KEY"],
+            "grok_api_key": ["MEDIAFORGE_GROK_API_KEY", "GROK_API_KEY"],
+            "openai_api_key": ["MEDIAFORGE_OPENAI_API_KEY", "OPENAI_API_KEY"],
+            "anthropic_api_key": ["MEDIAFORGE_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"],
+            "whisper_provider": ["MEDIAFORGE_WHISPER_PROVIDER", "WHISPER_PROVIDER"],
+            "voicebox_base_url": ["MEDIAFORGE_VOICEBOX_BASE_URL", "VOICEBOX_BASE_URL"],
+            "voicebox_api_key": ["MEDIAFORGE_VOICEBOX_API_KEY", "VOICEBOX_API_KEY"],
+            "voicebox_binary": ["MEDIAFORGE_VOICEBOX_BINARY", "VOICEBOX_BINARY"],
+            "kokoro_base_url": ["MEDIAFORGE_KOKORO_BASE_URL", "KOKORO_BASE_URL"],
+            "kokoro_binary": ["MEDIAFORGE_KOKORO_BINARY", "KOKORO_BINARY"],
+            "piper_binary": ["MEDIAFORGE_PIPER_BINARY", "PIPER_BINARY"],
+            "piper_voices_dir": ["MEDIAFORGE_PIPER_VOICES_DIR", "PIPER_VOICES_DIR"],
+            "elevenlabs_api_key": ["MEDIAFORGE_ELEVENLABS_API_KEY", "ELEVENLABS_API_KEY"],
+        }
+
+        for field, env_vars in alias_map.items():
+            if not data.get(field):
+                for ev in env_vars:
+                    val = os.environ.get(ev) or os.environ.get(ev.lower())
+                    if val:
+                        data[field] = val
+                        break
+
+        # Cross-wire LLM key if provider is groq/openai/etc.
+        curr_provider = data.get("llm_provider_type") or os.environ.get("MEDIAFORGE_LLM_PROVIDER_TYPE") or os.environ.get("LLM_PROVIDER_TYPE") or "groq"
+        if not data.get("llm_api_key"):
+            if curr_provider == "groq" and data.get("groq_api_key"):
+                data["llm_api_key"] = data["groq_api_key"]
+            elif curr_provider == "openai" and data.get("openai_api_key"):
+                data["llm_api_key"] = data["openai_api_key"]
+            elif curr_provider in ("grok", "xai") and data.get("grok_api_key"):
+                data["llm_api_key"] = data["grok_api_key"]
+            elif curr_provider == "anthropic" and data.get("anthropic_api_key"):
+                data["llm_api_key"] = data["anthropic_api_key"]
+        elif data.get("llm_api_key"):
+            if curr_provider == "groq" and not data.get("groq_api_key"):
+                data["groq_api_key"] = data["llm_api_key"]
+            elif curr_provider == "openai" and not data.get("openai_api_key"):
+                data["openai_api_key"] = data["llm_api_key"]
+            elif curr_provider in ("grok", "xai") and not data.get("grok_api_key"):
+                data["grok_api_key"] = data["llm_api_key"]
+
+        return data
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -50,11 +50,15 @@ BUCKETS: tuple[str, ...] = (
 )
 
 
-@lru_cache(maxsize=1)
-def _client_for(settings_id: int, endpoint: str, access_key: str, secret_key: str, region: str, secure: bool):
+@lru_cache(maxsize=8)
+def _client_for(endpoint: str, access_key: str, secret_key: str, region: str, secure: bool):
+    ep = endpoint.strip()
+    if not (ep.startswith("http://") or ep.startswith("https://")):
+        ep = f"https://{ep}" if secure else f"http://{ep}"
+
     return boto3.client(
         "s3",
-        endpoint_url=f"https://{endpoint}" if secure else f"http://{endpoint}",
+        endpoint_url=ep,
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         region_name=region,
@@ -66,7 +70,6 @@ def get_s3_client(settings: Settings | None = None):
     s = settings or get_settings()
     # include port in endpoint if present (e.g. localhost:9000)
     return _client_for(
-        id(s),
         s.minio_endpoint,
         s.minio_access_key,
         s.minio_secret_key,
@@ -96,7 +99,6 @@ def signed_url(
     # Use the public endpoint for browser-facing presigned URLs so the
     # signature matches the host the client will actually hit.
     client = _client_for(
-        id(s),
         s.minio_public_endpoint,
         s.minio_access_key,
         s.minio_secret_key,

@@ -108,7 +108,7 @@ class VideoEditService:
         source video, runs AIVideoEditor synchronously in a thread, then
         uploads the result and updates the job record.
         """
-        from app.db.session import sync_session_scope
+        from app.db.sync_session import sync_session_scope
         from app.storage.minio import UPLOADS_BUCKET, get_object, put_object, signed_url
 
         log.info("video_edit.background_start", job_id=job_id)
