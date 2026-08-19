@@ -17,5 +17,11 @@ class PublishResult:
 class BaseSocialPublisher:
     platform_name: str = "base"
 
-    async def publish(self, post_text: str, media_urls: list[str] | None = None) -> PublishResult:
+    async def publish(
+        self,
+        post_text: str,
+        media_urls: list[str] | None = None,
+        access_token: str | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> PublishResult:
         raise NotImplementedError

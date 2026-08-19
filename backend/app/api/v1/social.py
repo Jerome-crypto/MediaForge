@@ -105,14 +105,162 @@ async def oauth_callback(
     service: Annotated[SocialService, Depends(get_social_service)],
 ) -> SocialAccountResponse:
     """Complete OAuth 2.0 authorization code exchange and save account."""
-    handle = payload.handle or f"@{payload.platform}_user"
+    import httpx
+    from app.core.config import get_settings
+    settings = get_settings()
+
+    platform = payload.platform.lower().strip()
+    code = payload.code.strip()
+    handle = payload.handle or f"@{platform}_user"
+    account_name = f"{platform.title()} Account"
+    avatar_url: str | None = None
+    access_token: str | None = None
+
+    redirect_uri = f"{settings.client_url}/social-callback?platform={platform}"
+
+    try:
+        if platform == "linkedin" and settings.linkedin_client_id and settings.linkedin_client_secret:
+            async with httpx.AsyncClient(timeout=20) as client:
+                token_resp = await client.post(
+                    "https://www.linkedin.com/oauth/v2/accessToken",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": redirect_uri,
+                        "client_id": settings.linkedin_client_id,
+                        "client_secret": settings.linkedin_client_secret,
+                    },
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                if token_resp.status_code == 200:
+                    tok_data = token_resp.json()
+                    access_token = tok_data.get("access_token")
+                    if access_token:
+                        # Fetch LinkedIn user profile
+                        p_resp = await client.get(
+                            "https://api.linkedin.com/v2/userinfo",
+                            headers={"Authorization": f"Bearer {access_token}"},
+                        )
+                        if p_resp.status_code == 200:
+                            p_data = p_resp.json()
+                            account_name = p_data.get("name") or account_name
+                            handle = f"@{p_data.get('sub', 'linkedin_user')}"
+                            avatar_url = p_data.get("picture")
+
+        elif platform == "twitter" and settings.twitter_client_id and settings.twitter_client_secret:
+            async with httpx.AsyncClient(timeout=20) as client:
+                token_resp = await client.post(
+                    "https://api.twitter.com/2/oauth2/token",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": redirect_uri,
+                        "code_verifier": "challenge",
+                        "client_id": settings.twitter_client_id,
+                    },
+                    auth=(settings.twitter_client_id, settings.twitter_client_secret),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                if token_resp.status_code == 200:
+                    tok_data = token_resp.json()
+                    access_token = tok_data.get("access_token")
+                    if access_token:
+                        u_resp = await client.get(
+                            "https://api.twitter.com/2/users/me?user.fields=profile_image_url,name,username",
+                            headers={"Authorization": f"Bearer {access_token}"},
+                        )
+                        if u_resp.status_code == 200:
+                            u_data = u_resp.json().get("data", {})
+                            account_name = u_data.get("name") or account_name
+                            handle = f"@{u_data.get('username', 'twitter_user')}"
+                            avatar_url = u_data.get("profile_image_url")
+
+        elif platform == "facebook" and settings.facebook_app_id and settings.facebook_app_secret:
+            async with httpx.AsyncClient(timeout=20) as client:
+                token_resp = await client.get(
+                    "https://graph.facebook.com/v19.0/oauth/access_token",
+                    params={
+                        "client_id": settings.facebook_app_id,
+                        "client_secret": settings.facebook_app_secret,
+                        "redirect_uri": redirect_uri,
+                        "code": code,
+                    },
+                )
+                if token_resp.status_code == 200:
+                    tok_data = token_resp.json()
+                    user_token = tok_data.get("access_token")
+                    if user_token:
+                        # Get user's managed Facebook Pages
+                        pages_resp = await client.get(
+                            "https://graph.facebook.com/v19.0/me/accounts",
+                            params={"access_token": user_token},
+                        )
+                        if pages_resp.status_code == 200 and pages_resp.json().get("data"):
+                            page = pages_resp.json()["data"][0]
+                            access_token = page.get("access_token", user_token)
+                            account_name = f"Facebook Page: {page.get('name')}"
+                            handle = f"@{page.get('name', 'fb_page').lower().replace(' ', '_')}"
+                        else:
+                            access_token = user_token
+                            handle = "@facebook_creator"
+
+        elif platform == "instagram" and (settings.instagram_app_id or settings.facebook_app_id):
+            app_id = settings.instagram_app_id or settings.facebook_app_id
+            app_secret = settings.instagram_app_secret or settings.facebook_app_secret
+            async with httpx.AsyncClient(timeout=20) as client:
+                token_resp = await client.get(
+                    "https://graph.facebook.com/v19.0/oauth/access_token",
+                    params={
+                        "client_id": app_id,
+                        "client_secret": app_secret,
+                        "redirect_uri": redirect_uri,
+                        "code": code,
+                    },
+                )
+                if token_resp.status_code == 200:
+                    access_token = token_resp.json().get("access_token")
+                    handle = "@instagram_creator"
+                    account_name = "Instagram Business Account"
+
+        elif platform == "youtube" and settings.google_client_id and settings.google_client_secret:
+            async with httpx.AsyncClient(timeout=20) as client:
+                token_resp = await client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": redirect_uri,
+                        "client_id": settings.google_client_id,
+                        "client_secret": settings.google_client_secret,
+                    },
+                )
+                if token_resp.status_code == 200:
+                    tok_data = token_resp.json()
+                    access_token = tok_data.get("access_token")
+                    if access_token:
+                        ch_resp = await client.get(
+                            "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+                            headers={"Authorization": f"Bearer {access_token}"},
+                        )
+                        if ch_resp.status_code == 200 and ch_resp.json().get("items"):
+                            item = ch_resp.json()["items"][0]["snippet"]
+                            account_name = item.get("title", "YouTube Channel")
+                            handle = f"@{item.get('customUrl', item.get('title', 'youtube_creator')).lstrip('@')}"
+                            avatar_url = item.get("thumbnails", {}).get("default", {}).get("url")
+
+    except Exception as exc:
+        import logging
+        logging.getLogger("mediaforge.social.oauth").warning(f"OAuth code exchange exception: {exc}")
+
     return await service.connect_account(
         current_user.id,
         ConnectAccountRequest(
-            platform=payload.platform,
+            platform=platform,
             handle=handle,
-            account_name=f"{payload.platform.title()} Account",
+            account_name=account_name,
         ),
+        access_token=access_token,
+        avatar_url=avatar_url,
     )
 
 

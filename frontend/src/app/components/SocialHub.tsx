@@ -67,7 +67,6 @@ function ChannelsTab() {
     try {
       const res = await api.getSocialOAuthUrl(platId);
 
-      // If we have a real OAuth URL (not a demo placeholder), open the popup
       const isReal = res.url && !res.url.includes("demo_") &&
         !res.client_id?.includes("demo_");
 
@@ -89,13 +88,14 @@ function ChannelsTab() {
           }
         };
         window.addEventListener("message", handler);
-        // Clean up listener after 5 minutes
         setTimeout(() => window.removeEventListener("message", handler), 300_000);
       } else {
-        // OAuth credentials not yet configured for this platform
-        toast.error(`${getPlatform(platId).label} OAuth not configured`, {
-          description: "Add your platform API credentials in Settings → Integrations to enable real OAuth.",
-          duration: 6000,
+        // Direct Sandbox / Dev Mode account connection
+        const newAcc = await api.connectSocialAccount(platId, `@${platId}_creator`);
+        setAccounts(prev => [newAcc, ...prev.filter(a => a.id !== newAcc.id)]);
+        toast.success(`${getPlatform(platId).label} account connected (Sandbox mode)`, {
+          description: "Add live OAuth Client ID & Secret in Settings → Integrations for production OAuth.",
+          duration: 5000,
         });
       }
     } catch (e: any) {

@@ -366,10 +366,20 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                     setSynthesizing(true);
                     setSynthesizeMsg("");
                     try {
-                      const text = narrateItem.content || narrateItem.versions?.[0]?.content || "";
+                      const targetVoiceId = (selectedVoiceId && selectedVoiceId !== "default") 
+                        ? selectedVoiceId 
+                        : (voices.length > 0 ? voices[0].id : undefined);
+
+                      if (!targetVoiceId) {
+                        const voiceList = await api.listVoices();
+                        if (voiceList.items?.length) {
+                          setSelectedVoiceId(voiceList.items[0].id);
+                        }
+                      }
+
                       await api.generateNarration({
                         project_id: projectId,
-                        voice_id: selectedVoiceId || "default",
+                        voice_id: targetVoiceId || voices[0]?.id || "00000000-0000-0000-0000-000000000001",
                         source_type: "custom_text",
                         custom_text: text,
                         narration_style: "normal",

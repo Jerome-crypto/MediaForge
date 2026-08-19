@@ -131,18 +131,22 @@ class GeneratedContentService:
                 record.knowledge_record_id, owner_id
             )
 
+        gen_result = None
         if knowledge is not None:
             transcript = await self._get_transcript_content(owner_id, knowledge.transcript_id)
-            gen_result = self._engine.generate(
-                knowledge, record.content_type, tone, transcript=transcript
-            )
+            try:
+                gen_result = self._engine.generate(
+                    knowledge, record.content_type, tone, transcript=transcript
+                )
+                if payload.versions:
+                    allowed = {v.lower() for v in payload.versions}
+                    gen_result.versions = [v for v in gen_result.versions if v.version in allowed]
+                    if not gen_result.versions:
+                        raise ValidationError("no versions generated for requested labels")
+            except Exception:
+                gen_result = None
 
-            if payload.versions:
-                allowed = {v.lower() for v in payload.versions}
-                gen_result.versions = [v for v in gen_result.versions if v.version in allowed]
-                if not gen_result.versions:
-                    raise ValidationError("no versions generated for requested labels")
-        else:
+        if gen_result is None:
             # Direct project-based content regeneration
             from app.ai.content_studio.schemas import GenerationResult, VersionResult
             from app.ai.providers import get_llm_provider

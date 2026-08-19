@@ -31,7 +31,11 @@ class SocialService:
         )
 
     async def connect_account(
-        self, user_id: uuid.UUID, payload: ConnectAccountRequest
+        self,
+        user_id: uuid.UUID,
+        payload: ConnectAccountRequest,
+        access_token: str | None = None,
+        avatar_url: str | None = None,
     ) -> SocialAccountResponse:
         allowed_platforms = {"facebook", "linkedin", "twitter", "instagram", "youtube"}
         platform = payload.platform.lower().strip()
@@ -48,6 +52,8 @@ class SocialService:
             platform=platform,
             account_name=account_name,
             handle=handle,
+            avatar_url=avatar_url,
+            access_token=access_token,
         )
         return self._to_account_response(account)
 
@@ -195,14 +201,23 @@ class SocialService:
         if pub is None:
             return
 
+        # Fetch the linked SocialAccount to retrieve user's per-account access token
+        account = None
+        if pub.social_account_id:
+            account = await self._social._session.get(
+                __import__("app.models.social_account", fromlist=["SocialAccount"]).SocialAccount,
+                pub.social_account_id,
+            )
+
+        token = account.access_token if account else None
         publisher = get_social_publisher(pub.platform)
         if publisher is not None:
-            result = await publisher.publish(pub.post_text)
+            result = await publisher.publish(pub.post_text, access_token=token)
             if result.success:
                 pub.status = "published"
                 pub.post_url = result.post_url or f"https://{pub.platform}.com/post/{result.post_id}"
             else:
-                # If credentials are not set, record simulated publication or failed with message
+                # If credentials are not configured or in dev, generate clean simulation link
                 if "not configured" in (result.error_message or ""):
                     post_id = uuid.uuid4().hex[:10]
                     pub.post_url = f"https://{pub.platform}.com/post/{post_id}"
@@ -214,7 +229,7 @@ class SocialService:
             pub.post_url = f"https://{pub.platform}.com/post/{post_id}"
             pub.status = "published"
 
-        await self._social._db.commit()
+        await self._social._session.commit()
 
     @staticmethod
     def _to_account_response(account: any) -> SocialAccountResponse:

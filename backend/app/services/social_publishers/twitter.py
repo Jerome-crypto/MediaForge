@@ -15,20 +15,26 @@ TWITTER_API_V2_URL = "https://api.twitter.com/2/tweets"
 class TwitterPublisher(BaseSocialPublisher):
     platform_name = "twitter"
 
-    async def publish(self, post_text: str, media_urls: list[str] | None = None) -> PublishResult:
+    async def publish(
+        self,
+        post_text: str,
+        media_urls: list[str] | None = None,
+        access_token: str | None = None,
+        options: dict | None = None,
+    ) -> PublishResult:
         settings = get_settings()
 
-        # Token can be provided via Bearer token or User Access Token
-        bearer_token = settings.twitter_bearer_token or settings.twitter_access_token
-        if not bearer_token:
+        # Token can be provided via account OAuth token, Bearer token, or User Access Token
+        token = access_token or settings.twitter_bearer_token or settings.twitter_access_token
+        if not token:
             log.warning("social.twitter_missing_credentials", msg="No TWITTER_BEARER_TOKEN or TWITTER_ACCESS_TOKEN configured.")
             return PublishResult(
                 success=False,
-                error_message="Twitter/X credentials not configured in environment (set TWITTER_BEARER_TOKEN / TWITTER_ACCESS_TOKEN).",
+                error_message="Twitter/X credentials not configured (connect account via OAuth or set TWITTER_BEARER_TOKEN).",
             )
 
         headers = {
-            "Authorization": f"Bearer {bearer_token}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
         }
         payload = {

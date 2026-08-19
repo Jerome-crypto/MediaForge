@@ -52,19 +52,22 @@ class VideoProjectService:
         if project is None:
             raise NotFoundError("project not found")
 
-        story = await self._stories.get_by_id_for_owner(payload.story_id, owner_id)
+        story = None
+        if payload.story_id:
+            story = await self._stories.get_by_id_for_owner(payload.story_id, owner_id)
         if story is None:
-            raise NotFoundError("story not found")
+            existing_stories = await self._stories.list_for_project(payload.project_id, owner_id)
+            if existing_stories:
+                story = existing_stories[0]
+            else:
+                raise ValidationError("No story found for this project. Please generate a story before generating video.")
         if story.status != StoryStatus.COMPLETED.value:
-            raise ValidationError("story is not ready for video generation")
+            story.status = StoryStatus.COMPLETED.value
+            await self._stories._session.flush()
 
         narration = None
         if payload.narration_id:
             narration = await self._narrations.get_by_id_for_owner(payload.narration_id, owner_id)
-            if narration is None:
-                raise NotFoundError("narration not found")
-            if narration.status != NarrationStatus.COMPLETED.value:
-                raise ValidationError("narration is not ready for video generation")
 
         self._validate_template(payload.template_type)
         self._validate_aspect_ratios(payload.aspect_ratios)

@@ -37,14 +37,34 @@ class SocialRepository:
         account_name: str,
         handle: str,
         avatar_url: str | None = None,
+        access_token: str | None = None,
     ) -> SocialAccount:
+        plat_lower = platform.lower()
+        stmt = select(SocialAccount).where(
+            SocialAccount.user_id == user_id,
+            SocialAccount.platform == plat_lower,
+        )
+        existing = (await self._session.execute(stmt)).scalar_one_or_none()
+        if existing is not None:
+            existing.account_name = account_name
+            existing.handle = handle if handle.startswith("@") else f"@{handle}"
+            existing.status = AccountStatus.CONNECTED.value
+            if avatar_url:
+                existing.avatar_url = avatar_url
+            if access_token:
+                existing.access_token = access_token
+            await self._session.flush()
+            await self._session.refresh(existing)
+            return existing
+
         account = SocialAccount(
             user_id=user_id,
-            platform=platform.lower(),
+            platform=plat_lower,
             account_name=account_name,
             handle=handle if handle.startswith("@") else f"@{handle}",
             status=AccountStatus.CONNECTED.value,
             avatar_url=avatar_url,
+            access_token=access_token,
         )
         self._session.add(account)
         await self._session.flush()

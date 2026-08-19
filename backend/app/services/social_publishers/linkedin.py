@@ -15,21 +15,28 @@ LINKEDIN_UGC_POSTS_URL = "https://api.linkedin.com/v2/ugcPosts"
 class LinkedInPublisher(BaseSocialPublisher):
     platform_name = "linkedin"
 
-    async def publish(self, post_text: str, media_urls: list[str] | None = None) -> PublishResult:
+    async def publish(
+        self,
+        post_text: str,
+        media_urls: list[str] | None = None,
+        access_token: str | None = None,
+        options: dict | None = None,
+    ) -> PublishResult:
         settings = get_settings()
+        options = options or {}
 
-        access_token = settings.linkedin_access_token
-        author_urn = settings.linkedin_author_urn
+        token = access_token or settings.linkedin_access_token
+        author_urn = options.get("author_urn") or settings.linkedin_author_urn
 
-        if not access_token:
+        if not token:
             log.warning("social.linkedin_missing_credentials", msg="No LINKEDIN_ACCESS_TOKEN configured.")
             return PublishResult(
                 success=False,
-                error_message="LinkedIn credentials not configured in environment (set LINKEDIN_ACCESS_TOKEN and LINKEDIN_AUTHOR_URN).",
+                error_message="LinkedIn credentials not configured (connect account via OAuth or set LINKEDIN_ACCESS_TOKEN).",
             )
 
         headers = {
-            "Authorization": f"Bearer {access_token}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "X-Restli-Protocol-Version": "2.0.0",
         }

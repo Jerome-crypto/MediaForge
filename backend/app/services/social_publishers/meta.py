@@ -15,20 +15,28 @@ GRAPH_API_BASE = "https://graph.facebook.com/v19.0"
 class FacebookPublisher(BaseSocialPublisher):
     platform_name = "facebook"
 
-    async def publish(self, post_text: str, media_urls: list[str] | None = None) -> PublishResult:
+    async def publish(
+        self,
+        post_text: str,
+        media_urls: list[str] | None = None,
+        access_token: str | None = None,
+        options: dict | None = None,
+    ) -> PublishResult:
         settings = get_settings()
+        options = options or {}
 
-        page_id = settings.facebook_page_id
-        page_token = settings.facebook_page_access_token
+        page_id = options.get("page_id") or settings.facebook_page_id
+        page_token = access_token or settings.facebook_page_access_token
 
-        if not page_id or not page_token:
-            log.warning("social.facebook_missing_credentials", msg="No FACEBOOK_PAGE_ID or FACEBOOK_PAGE_ACCESS_TOKEN configured.")
+        if not page_token:
+            log.warning("social.facebook_missing_credentials", msg="No FACEBOOK_PAGE_ACCESS_TOKEN configured.")
             return PublishResult(
                 success=False,
-                error_message="Facebook credentials not configured in environment (set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN).",
+                error_message="Facebook credentials not configured (connect account via OAuth or set FACEBOOK_PAGE_ACCESS_TOKEN).",
             )
 
-        url = f"{GRAPH_API_BASE}/{page_id}/feed"
+        target = page_id if page_id else "me"
+        url = f"{GRAPH_API_BASE}/{target}/feed"
         payload = {
             "message": post_text,
             "access_token": page_token,
@@ -60,17 +68,24 @@ class FacebookPublisher(BaseSocialPublisher):
 class InstagramPublisher(BaseSocialPublisher):
     platform_name = "instagram"
 
-    async def publish(self, post_text: str, media_urls: list[str] | None = None) -> PublishResult:
+    async def publish(
+        self,
+        post_text: str,
+        media_urls: list[str] | None = None,
+        access_token: str | None = None,
+        options: dict | None = None,
+    ) -> PublishResult:
         settings = get_settings()
+        options = options or {}
 
-        ig_account_id = settings.instagram_account_id
-        access_token = settings.facebook_page_access_token
+        ig_account_id = options.get("ig_account_id") or settings.instagram_account_id
+        token = access_token or settings.facebook_page_access_token
 
-        if not ig_account_id or not access_token:
+        if not ig_account_id or not token:
             log.warning("social.instagram_missing_credentials", msg="No INSTAGRAM_ACCOUNT_ID or FACEBOOK_PAGE_ACCESS_TOKEN configured.")
             return PublishResult(
                 success=False,
-                error_message="Instagram credentials not configured in environment (set INSTAGRAM_ACCOUNT_ID and FACEBOOK_PAGE_ACCESS_TOKEN).",
+                error_message="Instagram credentials not configured (connect account via OAuth or set INSTAGRAM_ACCOUNT_ID).",
             )
 
         # Instagram requires a media container (image_url or video_url)
@@ -88,7 +103,7 @@ class InstagramPublisher(BaseSocialPublisher):
                 payload = {
                     "image_url": media_url,
                     "caption": post_text,
-                    "access_token": access_token,
+                    "access_token": token,
                 }
                 c_resp = await client.post(container_url, data=payload)
                 if c_resp.status_code not in (200, 201):
@@ -97,7 +112,7 @@ class InstagramPublisher(BaseSocialPublisher):
 
                 # 2. Publish media container
                 publish_url = f"{GRAPH_API_BASE}/{ig_account_id}/media_publish"
-                p_resp = await client.post(publish_url, data={"creation_id": container_id, "access_token": access_token})
+                p_resp = await client.post(publish_url, data={"creation_id": container_id, "access_token": token})
                 if p_resp.status_code in (200, 201):
                     p_data = p_resp.json()
                     ig_post_id = p_data.get("id")
