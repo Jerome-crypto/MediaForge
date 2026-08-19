@@ -250,6 +250,14 @@ export const api = {
     return request(`/transcripts/project/${projectId}`);
   },
 
+  listProjectTranscripts(projectId: string): Promise<{ items: any[]; total: number }> {
+    return request(`/transcripts/project/${projectId}`);
+  },
+
+  requestTranscription(projectId: string, assetId: string): Promise<{ items: any[]; total: number }> {
+    return request(`/transcripts/asset/${assetId}`).catch(() => request(`/transcripts/project/${projectId}`));
+  },
+
   generateContent(projectId: string, contentType: string, prompt?: string): Promise<any> {
     return request(`/projects/${projectId}/generate`, {
       method: "POST",

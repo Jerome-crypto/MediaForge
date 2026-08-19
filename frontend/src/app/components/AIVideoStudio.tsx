@@ -378,49 +378,43 @@ function ConfigureStep({
 }
 
 // ── Processing Step ────────────────────────────────────────────
-const PROCESSING_STAGES = [
-  { label: "Analyzing footage",        duration: 12 },
-  { label: "Detecting smart cuts",     duration: 15 },
-  { label: "Generating captions",      duration: 18 },
-  { label: "Applying color grade",     duration: 10 },
-  { label: "Adding motion graphics",   duration: 12 },
-  { label: "Reframing & cropping",     duration: 10 },
-  { label: "Rendering final video",    duration: 23 },
-];
-
-function ProcessingStep({ onDone }: { onDone: () => void }) {
-  const [stageIndex, setStageIndex] = useState(0);
-  const [progress, setProgress] = useState(0);
+function ProcessingStep({
+  jobId,
+  onDone,
+  onError,
+}: {
+  jobId: string | null;
+  onDone: (result: any) => void;
+  onError: (err: string) => void;
+}) {
+  const [progress, setProgress] = useState(10);
+  const [statusMsg, setStatusMsg] = useState("Analyzing video frames & audio track…");
 
   useEffect(() => {
-    const totalDuration = PROCESSING_STAGES.reduce((a, s) => a + s.duration, 0);
-    let elapsed = 0;
+    if (!jobId) return;
 
-    const interval = setInterval(() => {
-      elapsed += 0.5;
-      const pct = Math.min(100, Math.round((elapsed / totalDuration) * 100));
-      setProgress(pct);
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.getAIEditJob(jobId);
+        setProgress(Math.max(15, res.progress_percent || 0));
 
-      // Advance stage
-      let cumulative = 0;
-      for (let i = 0; i < PROCESSING_STAGES.length; i++) {
-        cumulative += PROCESSING_STAGES[i].duration;
-        if (elapsed <= cumulative) {
-          setStageIndex(i);
-          break;
+        if (res.status === "processing") {
+          setStatusMsg("Applying AI smart cuts, color grading & subtitle rendering…");
+        } else if (res.status === "completed") {
+          clearInterval(interval);
+          setProgress(100);
+          setTimeout(() => onDone(res), 600);
+        } else if (res.status === "failed") {
+          clearInterval(interval);
+          onError(res.error_message || "Video editing failed.");
         }
+      } catch (err: any) {
+        /* continue polling */
       }
-
-      if (pct >= 100) {
-        clearInterval(interval);
-        setTimeout(onDone, 800);
-      }
-    }, 500);
+    }, 2000);
 
     return () => clearInterval(interval);
-  }, []);
-
-  const stage = PROCESSING_STAGES[Math.min(stageIndex, PROCESSING_STAGES.length - 1)];
+  }, [jobId]);
 
   return (
     <div className="flex flex-col items-center py-8 gap-8">
@@ -449,49 +443,9 @@ function ProcessingStep({ onDone }: { onDone: () => void }) {
       <div className="text-center">
         <div className="flex items-center justify-center gap-2 mb-2">
           <Loader2 size={16} className="animate-spin" style={{ color: "#15803D" }} />
-          <span className="text-base font-bold text-slate-900">{stage.label}…</span>
+          <span className="text-base font-bold text-slate-900">{statusMsg}</span>
         </div>
-        <p className="text-sm text-slate-400">Please keep this window open while AI processes your video</p>
-      </div>
-
-      {/* Checklist */}
-      <div className="w-full max-w-sm space-y-2">
-        {PROCESSING_STAGES.map((s, i) => {
-          const done = i < stageIndex;
-          const active = i === stageIndex;
-          return (
-            <div key={s.label}
-              className="flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all"
-              style={{
-                background: done ? "#F0FDF4" : active ? "#FAFAFA" : "transparent",
-                border: active ? "1.5px solid #BBF7D0" : "1.5px solid transparent",
-              }}
-            >
-              <div
-                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
-                style={{
-                  background: done ? "#15803D" : active ? "#E2E8F0" : "#F1F5F9",
-                }}
-              >
-                {done
-                  ? <CheckCircle2 size={12} color="white" />
-                  : active
-                    ? <Loader2 size={10} className="animate-spin" style={{ color: "#64748B" }} />
-                    : <div className="w-1.5 h-1.5 rounded-full bg-slate-300" />}
-              </div>
-              <span
-                className="text-sm truncate"
-                style={{
-                  color: done ? "#15803D" : active ? "#0F172A" : "#94A3B8",
-                  fontWeight: active ? 600 : 400,
-                }}
-              >
-                {s.label}
-              </span>
-              {done && <CheckCircle2 size={13} style={{ color: "#15803D", marginLeft: "auto", flexShrink: 0 }} />}
-            </div>
-          );
-        })}
+        <p className="text-sm text-slate-400">Processing on high-performance MediaForge AI render nodes</p>
       </div>
     </div>
   );
@@ -500,15 +454,19 @@ function ProcessingStep({ onDone }: { onDone: () => void }) {
 // ── Results Step ───────────────────────────────────────────────
 function ResultsStep({
   fileName,
+  jobResult,
   onPublish,
   onAddToProject,
   onNewVideo,
 }: {
   fileName: string;
+  jobResult: any;
   onPublish: () => void;
   onAddToProject: () => void;
   onNewVideo: () => void;
 }) {
+  const downloadUrl = jobResult?.download_url || "";
+
   return (
     <div className="space-y-6">
       {/* Success banner */}
@@ -518,66 +476,58 @@ function ResultsStep({
           <Sparkles size={28} color="white" />
         </div>
         <div>
-          <h2 className="text-base font-black text-emerald-900 mb-0.5">AI Editing Complete! 🎉</h2>
-          <p className="text-sm text-emerald-700">Your video has been processed and is ready to use.</p>
+          <h2 className="text-base font-black text-emerald-900 mb-0.5">AI Video Render Complete! 🎉</h2>
+          <p className="text-sm text-emerald-700">
+            {jobResult?.silences_removed ? `${jobResult.silences_removed} dead-air silences removed · ` : ""}
+            {jobResult?.processing_seconds ? `${Math.round(jobResult.processing_seconds)}s processing time` : "Ready for download and publishing"}
+          </p>
         </div>
       </div>
 
-      {/* Video preview mockup */}
-      <div className="rounded-2xl overflow-hidden border" style={{ borderColor: "#E2E8F0" }}>
-        <div className="bg-slate-900 aspect-video flex flex-col items-center justify-center gap-3 relative">
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center cursor-pointer hover:bg-white/30 transition-all">
-              <Play size={28} color="white" fill="white" />
-            </div>
+      {/* Real Video Player */}
+      <div className="rounded-2xl overflow-hidden border bg-black" style={{ borderColor: "#E2E8F0" }}>
+        {downloadUrl ? (
+          <video
+            controls
+            autoPlay
+            className="w-full max-h-[380px] bg-black aspect-video object-contain"
+            src={downloadUrl}
+          />
+        ) : (
+          <div className="bg-slate-900 aspect-video flex flex-col items-center justify-center gap-3">
+            <Film size={36} className="text-emerald-500" />
+            <span className="text-sm font-medium text-slate-300">Video Rendered Successfully</span>
           </div>
-          <div className="absolute bottom-3 left-3 right-3 flex items-center gap-2">
-            <div className="flex-1 h-1 rounded-full bg-white/20">
-              <div className="h-full w-1/3 rounded-full bg-white/70" />
-            </div>
-            <span className="text-[11px] text-white/70 shrink-0">AI Edited</span>
-          </div>
-        </div>
+        )}
         <div className="flex items-center gap-3 px-4 py-3 bg-white">
           <FileVideo size={16} style={{ color: "#15803D" }} />
           <div className="flex-1 min-w-0">
             <div className="text-sm font-bold text-slate-900 truncate">{fileName.replace(/\.[^.]+$/, "_ai_edited.mp4")}</div>
-            <div className="text-xs text-slate-400">AI Edited · Ready to download</div>
+            <div className="text-xs text-slate-400">Ready for instant download & multi-platform dispatch</div>
           </div>
         </div>
       </div>
 
-      {/* What was done */}
-      <div className="grid grid-cols-2 gap-2">
-        {[
-          { icon: "✂️", label: "Smart cuts applied" },
-          { icon: "💬", label: "Captions added" },
-          { icon: "🎨", label: "Color graded" },
-          { icon: "📐", label: "Reframed & cropped" },
-        ].map(item => (
-          <div key={item.label} className="flex items-center gap-2 p-3 rounded-xl"
-            style={{ background: "#F0FDF4", border: "1px solid #BBF7D0" }}>
-            <span className="text-base">{item.icon}</span>
-            <span className="text-xs font-semibold text-emerald-800 truncate">{item.label}</span>
-          </div>
-        ))}
-      </div>
-
       {/* CTAs */}
       <div className="space-y-3">
-        <button
-          className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl text-sm font-bold text-white transition-all hover:opacity-90"
-          style={{ background: "linear-gradient(135deg, #15803D 0%, #059669 100%)" }}
-          onClick={() => {/* trigger download */}}
-        >
-          <Download size={16} />
-          Download Edited Video
-        </button>
+        {downloadUrl && (
+          <a
+            href={downloadUrl}
+            download={fileName.replace(/\.[^.]+$/, "_ai_edited.mp4")}
+            target="_blank"
+            rel="noreferrer"
+            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl text-sm font-bold text-white transition-all hover:opacity-90 shadow-md"
+            style={{ background: "linear-gradient(135deg, #15803D 0%, #059669 100%)" }}
+          >
+            <Download size={16} />
+            Download Rendered MP4
+          </a>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={onPublish}
-            className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold border transition-all hover:shadow-sm"
+            className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold border transition-all hover:shadow-sm bg-white"
             style={{ borderColor: "#E2E8F0", color: "#334155" }}
           >
             <Share2 size={15} />
@@ -585,11 +535,11 @@ function ResultsStep({
           </button>
           <button
             onClick={onAddToProject}
-            className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold border transition-all hover:shadow-sm"
+            className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold border transition-all hover:shadow-sm bg-white"
             style={{ borderColor: "#E2E8F0", color: "#334155" }}
           >
             <FolderOpen size={15} />
-            Add to Project
+            Go to Projects
           </button>
         </div>
 
@@ -614,6 +564,10 @@ export function AIVideoStudio({ navigate }: Props) {
   const [colorGrade, setColorGrade] = useState("cinematic");
   const [aspectRatio, setAspectRatio] = useState("9:16");
 
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobResult, setJobResult] = useState<any>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const handleFile = (f: File) => {
     setUploadedFile(f);
     setStep(2);
@@ -624,17 +578,50 @@ export function AIVideoStudio({ navigate }: Props) {
   };
 
   const handleStart = async () => {
+    if (!uploadedFile) return;
     setStep(3);
-    // In real usage this would call api.startAIEdit(...)
-    // Processing step handles its own timer simulation
+    setEditError(null);
+
+    try {
+      // 1. Create or get active studio project
+      const proj = await api.createProject(
+        `AI Studio - ${uploadedFile.name.replace(/\.[^.]+$/, "")}`,
+        "Automated CapCut-style AI video enhancement project"
+      );
+
+      // 2. Upload video asset to backend
+      const uploadRes: any = await api.uploadAsset(proj.id, uploadedFile);
+      const assetId = uploadRes?.id || uploadRes?.asset?.id;
+
+      if (!assetId) {
+        throw new Error("Failed to upload video asset for AI editing.");
+      }
+
+      // 3. Trigger AI video editing job
+      const removeSilences = features.find(f => f.id === "silence")?.enabled ?? true;
+      const jobRes = await api.startAIEdit({
+        asset_id: assetId,
+        preset: "documentary",
+        target_aspect_ratio: aspectRatio,
+        remove_silences: removeSilences,
+      });
+
+      setJobId(jobRes.job_id);
+    } catch (err: any) {
+      setEditError(err.message || "Failed to start AI Video Edit pipeline.");
+      setStep(2);
+    }
   };
 
-  const handleProcessingDone = () => {
+  const handleProcessingDone = (result: any) => {
+    setJobResult(result);
     setStep(4);
   };
 
   const reset = () => {
     setUploadedFile(null);
+    setJobId(null);
+    setJobResult(null);
     setFeatures(DEFAULT_FEATURES);
     setStep(1);
   };
@@ -665,6 +652,13 @@ export function AIVideoStudio({ navigate }: Props) {
 
       {/* Content */}
       <div className="max-w-2xl mx-auto px-4 py-6">
+        {editError && (
+          <div className="mb-4 p-4 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-center gap-2">
+            <AlertCircle size={18} />
+            <span>{editError}</span>
+          </div>
+        )}
+
         {step === 1 && (
           <UploadStep
             onFile={handleFile}
@@ -685,11 +679,19 @@ export function AIVideoStudio({ navigate }: Props) {
           />
         )}
         {step === 3 && (
-          <ProcessingStep onDone={handleProcessingDone} />
+          <ProcessingStep
+            jobId={jobId}
+            onDone={handleProcessingDone}
+            onError={(err) => {
+              setEditError(err);
+              setStep(2);
+            }}
+          />
         )}
         {step === 4 && (
           <ResultsStep
             fileName={uploadedFile?.name || "video.mp4"}
+            jobResult={jobResult}
             onPublish={() => navigate("social-hub")}
             onAddToProject={() => navigate("library")}
             onNewVideo={reset}
