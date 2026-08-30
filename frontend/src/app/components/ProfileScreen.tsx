@@ -63,6 +63,11 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Security modal
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [securitySending, setSecuritySending] = useState(false);
+  const [securityMsg, setSecurityMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const displayName = user?.name || "Guest User";
   const displayEmail = user?.email || "";
   const initials = displayName.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -91,6 +96,20 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
       setSaveMsg({ ok: false, text: err.message || "Failed to save profile." });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSendPasswordReset = async () => {
+    if (!user?.email) return;
+    setSecuritySending(true);
+    setSecurityMsg(null);
+    try {
+      const res = await api.forgotPassword(user.email);
+      setSecurityMsg({ ok: true, text: res.message || "Password reset instructions sent to your email." });
+    } catch (err: any) {
+      setSecurityMsg({ ok: false, text: err.message || "Failed to dispatch reset instructions." });
+    } finally {
+      setSecuritySending(false);
     }
   };
 
@@ -141,6 +160,64 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
                 <button onClick={handleSaveProfile} disabled={saving || (!editName.trim() && !editEmail.trim())}
                   className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2">
                   {saving ? <><Loader2 size={14} className="animate-spin" />Saving…</> : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Security & Password Modal */}
+      {showSecurityModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700">
+                  <Shield size={16} />
+                </div>
+                <h3 className="font-bold text-base text-slate-900">Security & Access</h3>
+              </div>
+              <button onClick={() => setShowSecurityModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X size={16} className="text-slate-500" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1.5">
+                <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Account Protected (JWT Session)
+                </div>
+                <p>Email: <span className="font-medium text-slate-800">{user?.email || "Unknown"}</span></p>
+                <p>Role: <span className="font-medium text-slate-800">{user?.role || "Creator"}</span></p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Reset Password</label>
+                <p className="text-xs text-slate-500 mb-2">Send a secure one-time password reset link to your email address.</p>
+                <button
+                  onClick={handleSendPasswordReset}
+                  disabled={securitySending}
+                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                >
+                  {securitySending ? <Loader2 size={13} className="animate-spin" /> : "Send Reset Email"}
+                </button>
+              </div>
+
+              {securityMsg && (
+                <div className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-medium border ${securityMsg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-red-50 border-red-200 text-red-700"}`}>
+                  {securityMsg.ok ? <Check size={13} /> : <AlertCircle size={13} />}
+                  <span>{securityMsg.text}</span>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-100">
+                <button
+                  onClick={() => setShowSecurityModal(false)}
+                  className="w-full py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 border border-slate-200"
+                >
+                  Close
                 </button>
               </div>
             </div>
@@ -223,7 +300,7 @@ export function ProfileScreen({ navigate, user, onLogout }: Props) {
           <div className="rounded-2xl overflow-hidden" style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
             {[
               { icon: UserIcon, label: "Edit Profile", sub: displayName, action: () => { setEditName(user?.name || ""); setEditEmail(user?.email || ""); setShowEditProfile(true); } },
-              { icon: Shield, label: "Security", sub: "Password & 2FA", action: () => {} },
+              { icon: Shield, label: "Security", sub: "Password & 2FA", action: () => setShowSecurityModal(true) },
               { icon: Bell, label: "Notifications", sub: "All alerts enabled", action: () => navigate("notifications") },
             ].map((item, i) => {
               const Icon = item.icon;

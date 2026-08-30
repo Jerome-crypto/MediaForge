@@ -149,12 +149,21 @@ export function NotificationsScreen({ navigate }: Props) {
               return (
                 <div
                   key={n.id}
-                  className="flex items-start gap-3 p-4 rounded-2xl transition-all cursor-pointer"
+                  className="flex items-start gap-3 p-4 rounded-2xl transition-all cursor-pointer hover:shadow-sm"
                   style={{
                     background: n.read ? "white" : "#FAFFFE",
                     border: n.read ? "1.5px solid #E2E8F0" : "1.5px solid #BBF7D0",
                   }}
-                  onClick={() => markRead(n.id)}
+                  onClick={() => {
+                    markRead(n.id);
+                    if (n.id.startsWith("proj-")) {
+                      navigate("workspace", { projectId: n.id.replace("proj-", "") });
+                    } else if (n.type === "social") {
+                      navigate("social-hub");
+                    } else if (n.type === "ai") {
+                      navigate("ai-settings");
+                    }
+                  }}
                 >
                   <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
                     style={{ background: n.bg }}>

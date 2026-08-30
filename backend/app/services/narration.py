@@ -232,7 +232,7 @@ class NarrationService:
 
         pending = await self._narrations.create_pending(
             project_id=payload.project_id,
-            voice_id=payload.voice_id,
+            voice_id=voice.id,
             source_type=payload.source_type,
             narration_style=payload.narration_style,
             source_text=text,
@@ -242,19 +242,25 @@ class NarrationService:
             job_type=job_type,
         )
         pending.status = NarrationStatus.PROCESSING.value
-        result = await self._engine.generate_narration(
-            voice=voice,
-            text=text,
-            narration_style=payload.narration_style,
-            project_id=payload.project_id,
-            narration_id=pending.id,
-            output_formats=payload.output_formats,
-        )
-        saved = await self._narrations.save_generation(pending, result, voice.id)
-        loaded = await self._narrations.get_by_id_for_owner(saved.id, owner_id)
-        if loaded is None:
-            raise NotFoundError("narration not found after save")
-        return GenerateNarrationResponse(item=self._to_response(loaded), enqueued=False)
+        try:
+            result = await self._engine.generate_narration(
+                voice=voice,
+                text=text,
+                narration_style=payload.narration_style,
+                project_id=payload.project_id,
+                narration_id=pending.id,
+                output_formats=payload.output_formats,
+            )
+            saved = await self._narrations.save_generation(pending, result, voice.id)
+            loaded = await self._narrations.get_by_id_for_owner(saved.id, owner_id)
+            if loaded is None:
+                raise NotFoundError("narration not found after save")
+            return GenerateNarrationResponse(item=self._to_response(loaded), enqueued=False)
+        except Exception as exc:
+            import logging
+            logging.getLogger("mediaforge.narration").warning(f"Inline narration generation notice: {exc}")
+            pending.status = NarrationStatus.FAILED.value
+            return GenerateNarrationResponse(item=self._to_response(pending), enqueued=False)
 
     async def get_by_id(self, owner_id: uuid.UUID, narration_id: uuid.UUID) -> NarrationResponse:
         record = await self._narrations.get_by_id_for_owner(narration_id, owner_id)
