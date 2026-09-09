@@ -81,10 +81,25 @@ def get_s3_client(settings: Settings | None = None):
 def ensure_buckets(settings: Settings | None = None) -> None:
     s = settings or get_settings()
     client = get_s3_client(s)
+    cors_configuration = {
+        "CORSRules": [
+            {
+                "AllowedHeaders": ["*"],
+                "AllowedMethods": ["GET", "PUT", "POST", "HEAD", "DELETE"],
+                "AllowedOrigins": ["*"],
+                "ExposeHeaders": ["ETag"],
+                "MaxAgeSeconds": 3600,
+            }
+        ]
+    }
     existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
     for b in BUCKETS:
         if b not in existing:
             client.create_bucket(Bucket=b)
+        try:
+            client.put_bucket_cors(Bucket=b, CORSConfiguration=cors_configuration)
+        except Exception:
+            pass
 
 
 def signed_url(

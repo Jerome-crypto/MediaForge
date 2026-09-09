@@ -133,7 +133,7 @@ async def clip_trim_asset(
 
     duration = payload.end_seconds - payload.start_seconds
     suffix = Path(original.file_name).suffix or ".mp4"
-    storage_key = f"{original.project_id}/{payload.asset_id}/{original.file_name}"
+    storage_key = original.storage_path or f"{original.project_id}/{payload.asset_id}/{original.file_name}"
 
     # Fetch raw bytes from MinIO
     try:

@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.storage.minio import ensure_buckets
+import app.workers.broker  # noqa: F401 — register Dramatiq broker and actors
 
 log = get_logger("mediaforge.app")
 
@@ -55,19 +56,6 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── CORS ─────────────────────────────────────────────────────────────────
-    cors_origins = settings.cors_origins
-    allow_all = "*" in cors_origins or cors_origins == ["*"]
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"] if allow_all else cors_origins,
-        allow_credentials=not allow_all,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "Range"],
-        expose_headers=["X-Request-ID", "Content-Range", "Accept-Ranges"],
-        max_age=600,
-    )
-
     # ── Security response headers ─────────────────────────────────────────────
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
@@ -103,6 +91,19 @@ def create_app() -> FastAPI:
                 )
             _rate_limit_store[ip].append(now)
         return await call_next(request)
+
+    # ── CORS (outermost middleware) ──────────────────────────────────────────
+    cors_origins = settings.cors_origins
+    allow_all = "*" in cors_origins or cors_origins == ["*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"] if allow_all else cors_origins,
+        allow_credentials=not allow_all,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "Range"],
+        expose_headers=["X-Request-ID", "Content-Range", "Accept-Ranges"],
+        max_age=600,
+    )
 
     register_exception_handlers(app)
     app.include_router(api_router)

@@ -11,7 +11,13 @@ from app.core.errors import NotFoundError, ValidationError
 from app.models.asset import Asset, AssetType
 from app.repositories.asset import AssetRepository
 from app.repositories.project import ProjectRepository
-from app.schemas.asset import AssetListResponse, AssetResponse
+from app.schemas.asset import (
+    AssetListResponse,
+    AssetResponse,
+    ConfirmUploadRequest,
+    PresignedUploadRequest,
+    PresignedUploadResponse,
+)
 from app.storage.minio import UPLOADS_BUCKET, put_object, signed_url
 
 # Extension and MIME fallbacks for document detection.

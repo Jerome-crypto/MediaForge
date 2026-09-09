@@ -170,6 +170,7 @@ def run_edit_job_sync(job_id: str) -> None:
 
         project_id = asset.project_id
         file_name = asset.file_name
+        storage_key = asset.storage_path
         preset = job.preset
         remove_silences = job.remove_silences
         apply_bg_blur = job.apply_bg_blur
@@ -193,7 +194,6 @@ def run_edit_job_sync(job_id: str) -> None:
                 log.warning("video_edit.whisper_segments_fetch_failed", error=str(exc))
 
     try:
-        storage_key = f"{project_id}/{asset.id}/{file_name}"
 
         with tempfile.TemporaryDirectory(prefix="mf-edit-") as tmp:
             work = Path(tmp)
