@@ -13,7 +13,15 @@ from app.db.sync_session import sync_session_scope
 from app.models.asset import Asset, AssetType
 from app.models.transcript import TranscriptStatus
 from app.repositories.transcript import TranscriptRepository
-from app.storage.minio import GENERATED_BUCKET, TRANSCRIPTS_BUCKET, UPLOADS_BUCKET, get_object, put_object
+from app.storage.minio import (
+    GENERATED_BUCKET,
+    TRANSCRIPTS_BUCKET,
+    UPLOADS_BUCKET,
+    download_file,
+    get_object,
+    put_object,
+    upload_file,
+)
 
 log = get_logger("mediaforge.pipeline")
 
@@ -51,11 +59,17 @@ class PipelineRunner:
             transcript_repo.update_sync(transcript)
 
             try:
-                video_bytes = get_object(UPLOADS_BUCKET, asset.storage_path)
-                result = self._ffmpeg.extract_audio_to_temp(video_bytes, asset.original_filename)
-                audio_key = f"{asset.project_id}/{asset.id}/extracted.wav"
-                put_object(TRANSCRIPTS_BUCKET, audio_key, result.wav_path.read_bytes(), "audio/wav")
-                result.wav_path.unlink(missing_ok=True)
+                with tempfile.TemporaryDirectory(prefix="mf-audio-extract-") as tmp:
+                    tmp_dir = Path(tmp)
+                    suffix = Path(asset.original_filename).suffix or ".mp4"
+                    local_video = tmp_dir / f"video{suffix}"
+                    local_wav = tmp_dir / "extracted.wav"
+
+                    download_file(UPLOADS_BUCKET, asset.storage_path, local_video)
+                    self._ffmpeg.extract_audio(local_video, local_wav)
+
+                    audio_key = f"{asset.project_id}/{asset.id}/extracted.wav"
+                    upload_file(local_wav, TRANSCRIPTS_BUCKET, audio_key, "audio/wav")
 
                 asset.extracted_audio_path = audio_key
                 transcript.progress_percent = 30
@@ -95,24 +109,19 @@ class PipelineRunner:
             transcript_repo.update_sync(transcript)
 
             try:
-                if asset.file_type == AssetType.VIDEO.value:
-                    if not asset.extracted_audio_path:
-                        raise ValueError("extracted audio not available")
-                    audio_bytes = get_object(TRANSCRIPTS_BUCKET, asset.extracted_audio_path)
-                elif asset.file_type == AssetType.AUDIO.value:
-                    audio_bytes = get_object(UPLOADS_BUCKET, asset.storage_path)
-                else:
-                    log.info("pipeline.skip_transcription", asset_id=str(asset.id))
-                    return
+                bucket = TRANSCRIPTS_BUCKET if asset.file_type == AssetType.VIDEO.value else UPLOADS_BUCKET
+                path = asset.extracted_audio_path if asset.file_type == AssetType.VIDEO.value else asset.storage_path
+                if not path:
+                    raise ValueError("audio file path not available for transcription")
 
                 with tempfile.NamedTemporaryFile(
                     suffix=Path(asset.original_filename).suffix or ".audio",
                     delete=False,
                 ) as tmp:
                     audio_path = Path(tmp.name)
-                    audio_path.write_bytes(audio_bytes)
 
                 try:
+                    download_file(bucket, path, audio_path)
                     result = self._whisper.transcribe(audio_path)
                 finally:
                     audio_path.unlink(missing_ok=True)

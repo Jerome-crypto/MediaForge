@@ -7,15 +7,15 @@ from pathlib import Path
 
 from app.ai.media_intelligence.schemas import EntityPlan, FramePlan, ScenePlan
 from app.ai.prompts.loader import render_prompt
-from app.ai.providers.ollama import OllamaProvider
+from app.ai.providers import LLMProvider, get_llm_provider
 from app.storage.minio import MEDIA_FRAMES_BUCKET, put_object
 
 FACE_CASCADE = "haarcascade_frontalface_default.xml"
 
 
 class VisualAnalysisEngine:
-    def __init__(self, llm: OllamaProvider | None = None) -> None:
-        self._llm = llm or OllamaProvider()
+    def __init__(self, llm: LLMProvider | None = None) -> None:
+        self._llm = llm or get_llm_provider()
 
     def extract_key_frames(
         self,
@@ -69,21 +69,27 @@ class VisualAnalysisEngine:
     def detect_faces(self, media_path: Path, scene: ScenePlan, *, is_image: bool = False) -> int:
         try:
             import cv2
-        except ImportError:
-            return 0
-
-        cascade_path = Path(cv2.data.haarcascades) / FACE_CASCADE
-        face_cascade = cv2.CascadeClassifier(str(cascade_path))
-        if face_cascade.empty():
-            return 0
-
-        if is_image:
-            image = cv2.imread(str(media_path))
-            if image is None:
+            if not hasattr(cv2, "data") or not hasattr(cv2.data, "haarcascades"):
                 return 0
-            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-            faces = face_cascade.detectMultiScale(gray, 1.1, 4)
-            return len(faces)
+            cascade_path = Path(cv2.data.haarcascades) / FACE_CASCADE
+            if not cascade_path.exists():
+                return 0
+            face_cascade = cv2.CascadeClassifier(str(cascade_path))
+            if face_cascade.empty():
+                return 0
+        except Exception:
+            return 0
+
+        try:
+            if is_image:
+                image = cv2.imread(str(media_path))
+                if image is None:
+                    return 0
+                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                faces = face_cascade.detectMultiScale(gray, 1.1, 4)
+                return len(faces)
+        except Exception:
+            return 0
 
         cap = cv2.VideoCapture(str(media_path))
         if not cap.isOpened():
@@ -134,39 +140,82 @@ class VisualAnalysisEngine:
         ocr_text: str | None,
         timestamp_seconds: float | None,
     ) -> list[EntityPlan]:
-        haystack = f"{filename} {visual_description} {ocr_text or ''}".lower()
-        catalog = [
-            ("tool", "equipment"),
-            ("vehicle", "vehicle"),
-            ("building", "building"),
-            ("product", "product"),
-            ("animal", "animal"),
-            ("person", "community member"),
-        ]
-        entities: list[EntityPlan] = []
-        for entity_type, label in catalog:
-            if label.split()[0] in haystack or entity_type in haystack:
-                entities.append(
-                    EntityPlan(
-                        entity_type=entity_type,
-                        label=label,
-                        timestamp_seconds=timestamp_seconds,
-                        confidence=0.6,
-                    )
+        """Use LLM to extract entities from the visual description; fall back to heuristics."""
+        prompt = (
+            "You are a structured extraction assistant. "
+            "Given the visual description of a video frame, identify all notable entities (people, tools, vehicles, products, animals, buildings, etc.). "
+            "Return a JSON object with key \"entities\", an array where each item has: entity_type (string), label (string), confidence (0.0–1.0). "
+            f"Filename: {filename}\n"
+            f"OCR text on screen: {ocr_text or 'none'}\n"
+            f"Visual description: {visual_description}\n"
+            "JSON:"
+        )
+        try:
+            raw = self._llm.generate_sync(prompt, json_mode=True)
+            data = __import__("json").loads(raw)
+            entities = [
+                EntityPlan(
+                    entity_type=e.get("entity_type", "other"),
+                    label=e.get("label", "unknown"),
+                    timestamp_seconds=timestamp_seconds,
+                    confidence=float(e.get("confidence", 0.6)),
                 )
-        return entities[:6]
+                for e in data.get("entities", [])
+                if e.get("label")
+            ]
+            return entities[:8]
+        except Exception:
+            # Graceful fallback: simple keyword detection
+            haystack = f"{filename} {visual_description} {ocr_text or ''}".lower()
+            catalog = [
+                ("tool", "equipment"),
+                ("vehicle", "vehicle"),
+                ("building", "building"),
+                ("product", "product"),
+                ("animal", "animal"),
+                ("person", "community member"),
+            ]
+            entities = []
+            for entity_type, label in catalog:
+                if entity_type in haystack:
+                    entities.append(
+                        EntityPlan(
+                            entity_type=entity_type,
+                            label=label,
+                            timestamp_seconds=timestamp_seconds,
+                            confidence=0.5,
+                        )
+                    )
+            return entities[:6]
 
-    def estimate_emotion(self, *, face_count: int | None, visual_description: str) -> tuple[str | None, float | None]:
-        text = visual_description.lower()
-        if any(word in text for word in ("celebration", "smile", "applause", "joy")):
-            return "celebration", 0.7
-        if any(word in text for word in ("training", "workshop", "learning", "engaged")):
-            return "engagement", 0.65
-        if any(word in text for word in ("concern", "challenge", "difficult")):
-            return "concern", 0.6
-        if face_count and face_count >= 3:
-            return "positive", 0.55
-        return "neutral", 0.5
+    def estimate_emotion(
+        self, *, face_count: int | None, visual_description: str
+    ) -> tuple[str | None, float | None]:
+        """Use LLM to estimate the dominant emotion/mood from the scene description."""
+        prompt = (
+            "Classify the dominant emotion or mood of this visual scene in one word "
+            "(e.g. celebration, engagement, concern, neutral, excitement, sadness). "
+            "Return a JSON object with keys \"emotion\" (string) and \"confidence\" (0.0–1.0).\n"
+            f"Faces visible: {face_count or 0}\n"
+            f"Scene description: {visual_description}\n"
+            "JSON:"
+        )
+        try:
+            raw = self._llm.generate_sync(prompt, json_mode=True)
+            data = __import__("json").loads(raw)
+            emotion = data.get("emotion", "neutral")
+            confidence = float(data.get("confidence", 0.6))
+            return emotion, confidence
+        except Exception:
+            # Graceful fallback: keyword heuristics
+            text = visual_description.lower()
+            if any(w in text for w in ("celebration", "smile", "applause", "joy")):
+                return "celebration", 0.65
+            if any(w in text for w in ("training", "workshop", "learning", "engaged")):
+                return "engagement", 0.6
+            if any(w in text for w in ("concern", "challenge", "difficult")):
+                return "concern", 0.55
+            return "neutral", 0.5
 
     def _extract_image_frame(
         self,

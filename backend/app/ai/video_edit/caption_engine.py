@@ -178,3 +178,32 @@ class CaptionEngine:
                         )
                     )
         return result
+
+    @staticmethod
+    def adjust_words_for_silences(words: list[TimedWord], silences: list) -> list[TimedWord]:
+        """
+        Shifts caption word timestamps backwards by the total duration of
+        dead-air silences removed prior to each word, keeping subtitles
+        in perfect sync after silence trimming.
+        """
+        if not silences or not words:
+            return words
+
+        sorted_silences = sorted(silences, key=lambda s: getattr(s, "start", 0))
+        adjusted: list[TimedWord] = []
+
+        for word in words:
+            # Sum duration of silences that ended before or overlap this word's start
+            silence_before = 0.0
+            for s in sorted_silences:
+                s_start = getattr(s, "start", 0.0)
+                s_end = getattr(s, "end", 0.0)
+                if s_start < word.start:
+                    silence_before += min(s_end, word.start) - s_start
+
+            new_start = max(0.0, word.start - silence_before)
+            new_end = max(new_start + 0.05, word.end - silence_before)
+            adjusted.append(TimedWord(word=word.word, start=new_start, end=new_end))
+
+        return adjusted
+

@@ -49,6 +49,60 @@ class AssetService:
         self._assets = asset_repo
         self._projects = project_repo
 
+    async def get_presigned_upload(
+        self, owner_id: uuid.UUID, req: PresignedUploadRequest
+    ) -> PresignedUploadResponse:
+        """Generate a presigned PUT URL allowing the client to upload directly to storage."""
+        project = await self._projects.get_by_id_for_owner(req.project_id, owner_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        if req.size_bytes > self.MAX_UPLOAD_BYTES:
+            raise ValidationError("file exceeds maximum upload size")
+
+        asset_id = uuid.uuid4()
+        safe_name = self._safe_filename(req.filename)
+        storage_path = f"{req.project_id}/{asset_id}/{safe_name}"
+
+        from app.storage.minio import presigned_put_url
+        url = presigned_put_url(UPLOADS_BUCKET, storage_path, content_type=req.content_type)
+
+        return PresignedUploadResponse(
+            asset_id=asset_id,
+            project_id=req.project_id,
+            storage_path=storage_path,
+            upload_url=url,
+            http_method="PUT",
+            headers={"Content-Type": req.content_type},
+        )
+
+    async def confirm_upload(
+        self, owner_id: uuid.UUID, req: ConfirmUploadRequest
+    ) -> AssetResponse:
+        """Register the asset in the database after the client completes a direct upload."""
+        project = await self._projects.get_by_id_for_owner(req.project_id, owner_id)
+        if project is None:
+            raise NotFoundError("project not found")
+
+        file_type = self._detect_asset_type(req.mime_type, req.original_filename)
+
+        asset = await self._assets.create(
+            project_id=req.project_id,
+            file_name=req.file_name,
+            original_filename=req.original_filename,
+            file_type=file_type,
+            mime_type=req.mime_type,
+            storage_path=req.storage_path,
+            size=req.size,
+        )
+        response = self._to_response(asset)
+
+        if file_type in (AssetType.AUDIO, AssetType.VIDEO):
+            from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
+            enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+
+        return response
+
     async def upload_asset(
         self,
         owner_id: uuid.UUID,
@@ -62,12 +116,6 @@ class AssetService:
         if not upload.filename:
             raise ValidationError("filename is required")
 
-        body = await upload.read()
-        if not body:
-            raise ValidationError("file is empty")
-        if len(body) > self.MAX_UPLOAD_BYTES:
-            raise ValidationError("file exceeds maximum upload size")
-
         mime_type = upload.content_type or mimetypes.guess_type(upload.filename)[0] or "application/octet-stream"
         file_type = self._detect_asset_type(mime_type, upload.filename)
 
@@ -75,7 +123,27 @@ class AssetService:
         safe_name = self._safe_filename(upload.filename)
         storage_path = f"{project_id}/{asset_id}/{safe_name}"
 
-        put_object(UPLOADS_BUCKET, storage_path, body, content_type=mime_type)
+        # Stream upload to disk in 1MB chunks to prevent memory bloat
+        import tempfile
+        from app.storage.minio import upload_file
+        with tempfile.NamedTemporaryFile(prefix="mf-upload-", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            total_read = 0
+            while chunk := await upload.read(1024 * 1024):
+                total_read += len(chunk)
+                if total_read > self.MAX_UPLOAD_BYTES:
+                    tmp_path.unlink(missing_ok=True)
+                    raise ValidationError("file exceeds maximum upload size")
+                tmp.write(chunk)
+
+        if total_read == 0:
+            tmp_path.unlink(missing_ok=True)
+            raise ValidationError("file is empty")
+
+        try:
+            upload_file(tmp_path, UPLOADS_BUCKET, storage_path, content_type=mime_type)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
         asset = await self._assets.create(
             project_id=project_id,
@@ -84,7 +152,7 @@ class AssetService:
             file_type=file_type,
             mime_type=mime_type,
             storage_path=storage_path,
-            size=len(body),
+            size=total_read,
         )
         response = self._to_response(asset)
 
@@ -92,11 +160,6 @@ class AssetService:
             from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
 
             enqueue_content_intelligence_pipeline(asset.id, file_type.value)
-
-        if file_type in (AssetType.VIDEO, AssetType.IMAGE):
-            from app.workers.jobs.media_intelligence import enqueue_media_intelligence
-
-            enqueue_media_intelligence(str(asset.id))
 
         return response
 

@@ -81,6 +81,7 @@ class AIVideoEditor:
             silence_vf = ""
             silence_af = ""
             silences_removed = 0
+            silences = []
             if remove_silences:
                 duration = self._silence.get_video_duration(source)
                 silences = self._silence.detect_silences(
@@ -107,6 +108,8 @@ class AIVideoEditor:
                 words: list[TimedWord] = self._captions.words_from_whisper_segments(
                     whisper_segments
                 )
+                if remove_silences and silences:
+                    words = self._captions.adjust_words_for_silences(words, silences)
                 word_count = len(words)
                 if words:
                     # Determine output resolution for ASS PlayRes

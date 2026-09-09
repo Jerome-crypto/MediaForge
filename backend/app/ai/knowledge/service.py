@@ -11,10 +11,10 @@ from app.ai.knowledge.schemas import (
     KnowledgeTopic,
 )
 from app.ai.prompts.loader import render_prompt
+from app.ai.providers import get_llm_provider
 from app.ai.providers.base import LLMProvider
-from app.ai.providers.ollama import get_llm_provider
 
-MAX_TRANSCRIPT_CHARS = 12000
+MAX_TRANSCRIPT_CHARS = 24000
 
 
 class KnowledgeGenerationService:

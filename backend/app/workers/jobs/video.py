@@ -40,3 +40,13 @@ def video_render_job(video_project_id: str) -> None:
 @dramatiq.actor(actor_name="preview_render_job", max_retries=3, min_backoff=2000, max_backoff=30000)
 def preview_render_job(video_project_id: str) -> None:
     _runner.run_generation(video_project_id)
+
+
+def enqueue_ai_video_edit(job_id: str) -> None:
+    video_ai_edit_job.send(job_id)
+
+
+@dramatiq.actor(actor_name="video_ai_edit_job", max_retries=2, min_backoff=2000, max_backoff=30000)
+def video_ai_edit_job(job_id: str) -> None:
+    from app.services.video_edit_service import run_edit_job_sync
+    run_edit_job_sync(job_id)

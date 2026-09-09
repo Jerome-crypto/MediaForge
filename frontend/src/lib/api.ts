@@ -195,11 +195,58 @@ export const api = {
     return request<Project>(`/projects/${projectId}`);
   },
 
+  async uploadAssetDirect(projectId: string, file: File): Promise<any> {
+    try {
+      const ticket = await request<{
+        asset_id: string;
+        project_id: string;
+        storage_path: string;
+        upload_url: string;
+        http_method: string;
+        headers: Record<string, string>;
+      }>("/assets/presigned-upload", {
+        method: "POST",
+        body: JSON.stringify({
+          project_id: projectId,
+          filename: file.name,
+          content_type: file.type || "application/octet-stream",
+          size_bytes: file.size,
+        }),
+      });
+
+      const uploadRes = await fetch(ticket.upload_url, {
+        method: ticket.http_method || "PUT",
+        headers: ticket.headers || { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+
+      if (!uploadRes.ok) {
+        throw new Error(`Direct upload failed with status ${uploadRes.status}`);
+      }
+
+      return await request("/assets/confirm-upload", {
+        method: "POST",
+        body: JSON.stringify({
+          asset_id: ticket.asset_id,
+          project_id: ticket.project_id,
+          file_name: file.name,
+          original_filename: file.name,
+          mime_type: file.type || "application/octet-stream",
+          storage_path: ticket.storage_path,
+          size: file.size,
+        }),
+      });
+    } catch {
+      // Graceful fallback to streaming multipart endpoint if direct upload fails
+      const form = new FormData();
+      form.append("project_id", projectId);
+      form.append("file", file);
+      return request("/assets/upload", { method: "POST", body: form });
+    }
+  },
+
   uploadAsset(projectId: string, file: File): Promise<unknown> {
-    const form = new FormData();
-    form.append("project_id", projectId);
-    form.append("file", file);
-    return request("/assets/upload", { method: "POST", body: form });
+    return this.uploadAssetDirect(projectId, file);
   },
 
   listProjectAssets(projectId: string): Promise<AssetList> {
@@ -537,6 +584,89 @@ export const api = {
     error_message?: string;
   }> {
     return request(`/videos/ai-edit/${jobId}`);
+  },
+
+  /**
+   * Poll an AI Video edit job until it reaches a terminal state (completed / failed).
+   * Uses exponential backoff: 3s → 5s → 8s → 13s → ... up to 20s max interval.
+   * Throws an ApiError if the job fails or exceeds maxAttempts.
+   */
+  async pollAIEditJob(
+    jobId: string,
+    onProgress?: (pct: number) => void,
+    maxAttempts = 120,
+  ): Promise<{
+    job_id: string;
+    status: string;
+    preset: string;
+    progress_percent: number;
+    edited_asset_id?: string;
+    download_url?: string;
+    processing_seconds?: number;
+    silences_removed?: number;
+    captions_generated?: number;
+  }> {
+    let delay = 3000;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay + 2000, 20000);
+      const job = await this.getAIEditJob(jobId);
+      if (onProgress) onProgress(job.progress_percent ?? 0);
+      if (job.status === "completed") return job;
+      if (job.status === "failed") {
+        throw new ApiError(500, job.error_message || "AI Video edit job failed");
+      }
+    }
+    throw new ApiError(408, "AI Video edit job timed out — check Dramatiq worker logs.");
+  },
+
+  /** Request a presigned PUT URL for direct-to-storage upload (no RAM on the server). */
+  getPresignedUploadUrl(params: {
+    projectId: string;
+    filename: string;
+    contentType: string;
+    sizeBytes: number;
+  }): Promise<{
+    asset_id: string;
+    project_id: string;
+    storage_path: string;
+    upload_url: string;
+    http_method: string;
+    headers: Record<string, string>;
+  }> {
+    return request("/assets/presigned-upload", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: params.projectId,
+        filename: params.filename,
+        content_type: params.contentType,
+        size_bytes: params.sizeBytes,
+      }),
+    });
+  },
+
+  /** Register an asset record after the browser finishes a direct storage upload. */
+  confirmUpload(params: {
+    assetId: string;
+    projectId: string;
+    fileName: string;
+    originalFilename: string;
+    mimeType: string;
+    storagePath: string;
+    size: number;
+  }): Promise<import("./types").Asset> {
+    return request("/assets/confirm-upload", {
+      method: "POST",
+      body: JSON.stringify({
+        asset_id: params.assetId,
+        project_id: params.projectId,
+        file_name: params.fileName,
+        original_filename: params.originalFilename,
+        mime_type: params.mimeType,
+        storage_path: params.storagePath,
+        size: params.size,
+      }),
+    });
   },
 
   getSocialOAuthUrl(platform: string): Promise<{ url: string; platform: string; client_id: string; redirect_uri: string }> {

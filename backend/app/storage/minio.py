@@ -124,3 +124,39 @@ def get_object(bucket: str, key: str) -> bytes:
     client = get_s3_client()
     response = client.get_object(Bucket=bucket, Key=key)
     return response["Body"].read()
+
+
+def download_file(bucket: str, key: str, local_path: str | Path) -> None:
+    """Stream download an object from storage directly to a local disk file."""
+    client = get_s3_client()
+    client.download_file(bucket, key, str(local_path))
+
+
+def upload_file(local_path: str | Path, bucket: str, key: str, content_type: str | None = None) -> None:
+    """Stream upload a local disk file directly to storage."""
+    client = get_s3_client()
+    extra_args = {"ContentType": content_type} if content_type else None
+    client.upload_file(str(local_path), bucket, key, ExtraArgs=extra_args)
+
+
+def presigned_put_url(
+    bucket: str,
+    key: str,
+    content_type: str = "application/octet-stream",
+    expires_seconds: int = 3600,
+    settings: Settings | None = None,
+) -> str:
+    """Generate a presigned PUT URL allowing clients to upload directly to storage."""
+    s = settings or get_settings()
+    client = _client_for(
+        s.minio_public_endpoint,
+        s.minio_access_key,
+        s.minio_secret_key,
+        s.minio_region,
+        s.minio_secure,
+    )
+    return client.generate_presigned_url(
+        ClientMethod="put_object",
+        Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
+        ExpiresIn=expires_seconds,
+    )
