@@ -39,6 +39,26 @@ def escape_drawtext(text: str) -> str:
     )
 
 
+_FONT_CANDIDATES: list[Path] = [
+    Path("C:/Windows/Fonts/arialbd.ttf"),
+    Path("C:/Windows/Fonts/calibrib.ttf"),
+    Path("C:/Windows/Fonts/arial.ttf"),
+    Path("C:/Windows/Fonts/segoeui.ttf"),
+    Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
+]
+
+
+def _find_font() -> str:
+    """Return absolute path to best available bold font, escaped for FFmpeg, or empty string."""
+    for p in _FONT_CANDIDATES:
+        if p.exists():
+            clean = str(p.resolve()).replace("\\", "/")
+            return clean.replace(":", r"\:")
+    return ""
+
+
 def normalize_color(color: str | None, *, default: str = "0x1a1a2e") -> str:
     """Return lavfi/drawtext-friendly hex color (0xRRGGBB)."""
     if not color:
@@ -244,8 +264,10 @@ class VideoCompositor:
         bg_color: str,
     ) -> Path:
         text = escape_drawtext(title[:120])
+        font = _find_font()
+        font_arg = f":fontfile='{font}'" if font else ""
         vf = (
-            f"drawtext=text='{text}':fontsize=44:fontcolor=white:"
+            f"drawtext=text='{text}'{font_arg}:fontsize=44:fontcolor=white:"
             f"x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.5:boxborderw=10"
         )
         cmd = [
@@ -381,8 +403,10 @@ class VideoCompositor:
 
         if watermark_text:
             text = escape_drawtext(watermark_text[:80])
+            font = _find_font()
+            font_arg = f":fontfile='{font}'" if font else ""
             filters.append(
-                f"[{last_label}]drawtext=text='{text}':fontsize=22:fontcolor=white@0.45:"
+                f"[{last_label}]drawtext=text='{text}'{font_arg}:fontsize=22:fontcolor=white@0.45:"
                 f"x=w-text_w-24:y=h-text_h-24[vwm]"
             )
             last_label = "vwm"

@@ -63,6 +63,12 @@ class VideoEditService:
         if str(asset.file_type) not in ("video", AssetType.VIDEO.value):
             raise ValueError("only video assets can be AI-edited")
 
+        import json
+        # Serialize motion graphics config if provided
+        motion_graphics_json: str | None = None
+        if req.motion_graphics:
+            motion_graphics_json = req.motion_graphics.model_dump_json()
+
         # Create job record
         job = await self._edit.create(
             asset_id=req.asset_id,
@@ -72,6 +78,8 @@ class VideoEditService:
             apply_bg_blur=req.apply_bg_blur,
             target_aspect_ratio=req.target_aspect_ratio,
             brand_caption_colour=req.brand_caption_colour,
+            motion_graphics_json=motion_graphics_json,
+            music_mood=req.music_mood,
         )
 
         # Enqueue to Dramatiq background worker pool (safe, non-blocking for web process)
@@ -180,6 +188,8 @@ def run_edit_job_sync(job_id: str) -> None:
         apply_bg_blur = job.apply_bg_blur
         target_aspect_ratio = job.target_aspect_ratio
         brand_caption_colour = job.brand_caption_colour
+        motion_graphics_json_raw = job.motion_graphics_json
+        music_mood = job.music_mood
 
         # Look up Whisper transcript segments for burning captions
         whisper_segments: list[dict] | None = None
@@ -315,6 +325,16 @@ def run_edit_job_sync(job_id: str) -> None:
                 job_row.progress_percent = 50
                 session.commit()
 
+            # Parse motion graphics config
+            motion_graphics = None
+            if motion_graphics_json_raw:
+                try:
+                    from app.ai.video_edit.motion_graphics import MotionGraphicsConfig
+                    mg_data = json.loads(motion_graphics_json_raw)
+                    motion_graphics = MotionGraphicsConfig(**mg_data)
+                except Exception as mg_err:
+                    log.warning("video_edit.motion_graphics_parse_error", error=str(mg_err))
+
             # Execute single-pass AI Video Editor
             editor = AIVideoEditor()
             result = editor.edit(
@@ -325,6 +345,8 @@ def run_edit_job_sync(job_id: str) -> None:
                 apply_bg_blur=apply_bg_blur,
                 target_aspect_ratio=target_aspect_ratio,
                 brand_caption_colour=brand_caption_colour,
+                motion_graphics=motion_graphics,
+                music_mood=music_mood,
                 output_path=out_path,
             )
 

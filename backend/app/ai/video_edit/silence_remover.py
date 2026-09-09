@@ -97,7 +97,7 @@ class SilenceRemover:
         silences: list[TimeRange] = []
         starts = re.findall(r"silence_start:\s*([\d.]+)", stderr)
         ends = re.findall(r"silence_end:\s*([\d.]+)", stderr)
-        for s, e in zip(starts, ends):
+        for s, e in zip(starts, ends, strict=False):
             silences.append(TimeRange(start=float(s), end=float(e)))
         # Handle trailing silence (no silence_end)
         if len(starts) > len(ends):

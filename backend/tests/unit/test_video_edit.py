@@ -1,16 +1,13 @@
 """Unit tests for AI video editing components."""
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from app.ai.video_edit.caption_engine import CaptionEngine, TimedWord
 from app.ai.video_edit.color_grader import ColorGrader
 from app.ai.video_edit.presets import ColorGrade, get_preset
 from app.ai.video_edit.silence_remover import SilenceRemover, TimeRange
-from app.ai.video_edit.smart_crop import SmartCrop, VideoDimensions
-
+from app.ai.video_edit.smart_crop import VideoDimensions
 
 # ── CaptionEngine ──────────────────────────────────────────────────────────────
 
@@ -87,12 +84,17 @@ class TestColorGrader:
         assert "unsharp" in vf
 
     def test_ass_filter_appended_last(self):
-        grade = ColorGrade()
+        grade = ColorGrade(brightness=0.02)
         vf = ColorGrader().build_full_vf(grade, ass_path="/tmp/caps.ass")
         assert vf.endswith("ass='/tmp/caps.ass'")
         assert "ass=" in vf
         # ASS must follow eq
         assert vf.index("eq=") < vf.index("ass=")
+
+        # Neutral grade should not have leading comma
+        neutral_vf = ColorGrader().build_full_vf(ColorGrade(), ass_path="/tmp/caps.ass")
+        assert not neutral_vf.startswith(",")
+        assert neutral_vf.startswith("ass=")
 
     def test_podcast_preset_grade(self):
         preset = get_preset("podcast")
@@ -157,7 +159,6 @@ class TestSilenceRemover:
 class TestSmartCrop:
     def test_invert_ranges_wide_to_portrait(self):
         """Test crop calculation for 16:9 source → 9:16 target."""
-        crop = SmartCrop()
         dims = VideoDimensions(1920, 1080)
         target_aspect = 9 / 16
 
@@ -197,3 +198,133 @@ class TestPresets:
     def test_invalid_preset_raises(self):
         with pytest.raises(ValueError, match="unknown preset"):
             get_preset("invalid_preset_name")
+
+
+# ── MotionGraphicsEngine ───────────────────────────────────────────────────────
+
+class TestMotionGraphicsEngine:
+    def test_escape_special_characters(self):
+        from app.ai.video_edit.motion_graphics import _escape
+        raw = r"Title: 100% [Best] 'Quote' \slash"
+        escaped = _escape(raw)
+        assert r"\:" in escaped
+        assert r"\%" in escaped
+        assert r"\[" in escaped
+        assert r"\]" in escaped
+        assert r"\'" in escaped
+        assert r"\\" in escaped
+
+    def test_hex_to_ffmpeg_color(self):
+        from app.ai.video_edit.motion_graphics import _hex_to_ffmpeg_color
+        assert _hex_to_ffmpeg_color("#15803D", "FF") == "0xFF15803D"
+        assert _hex_to_ffmpeg_color("#15803D", "CC") == "0xCC15803D"
+        assert _hex_to_ffmpeg_color("ABC", "FF") == "0xFFAABBCC"
+
+    def test_build_drawtext_vf_empty_config(self):
+        from app.ai.video_edit.motion_graphics import MotionGraphicsConfig, MotionGraphicsEngine
+        engine = MotionGraphicsEngine()
+        cfg = MotionGraphicsConfig()
+        assert engine.build_drawtext_vf(cfg) == []
+
+    def test_build_drawtext_vf_title_and_lower_third(self):
+        from app.ai.video_edit.motion_graphics import MotionGraphicsConfig, MotionGraphicsEngine
+        engine = MotionGraphicsEngine()
+        cfg = MotionGraphicsConfig(
+            title="Episode 1",
+            speaker_name="Dr. Smith",
+            speaker_role="Neuroscientist",
+            accent_colour="#15803D",
+        )
+        filters = engine.build_drawtext_vf(cfg, 1920, 1080)
+        assert len(filters) == 6
+        assert any("drawbox" in f for f in filters)
+        assert any("drawtext=text='Episode 1'" in f for f in filters)
+        assert any("drawtext=text='Dr. Smith'" in f for f in filters)
+        assert any("drawtext=text='Neuroscientist'" in f for f in filters)
+
+
+# ── MusicMixer ─────────────────────────────────────────────────────────────────
+
+class TestMusicMixer:
+    def test_available_moods(self):
+        from app.ai.video_edit.music_mixer import MOOD_TRACKS, MusicMixer
+        mixer = MusicMixer()
+        assert "upbeat" in MOOD_TRACKS
+        assert "calm" in MOOD_TRACKS
+        moods = mixer.available_moods()
+        assert isinstance(moods, list)
+
+    def test_build_filter_complex_with_speech(self, tmp_path):
+        from app.ai.video_edit.music_mixer import MusicMixer
+        mixer = MusicMixer()
+        fake_track = tmp_path / "track.mp3"
+        fc, aout = mixer.build_filter_complex(fake_track, has_speech=True, silence_af="aselect=1")
+        assert aout == "[aout]"
+        assert "[0:a]" in fc
+        assert "[1:a]aloop" in fc
+        assert "loudnorm" in fc
+        assert "amix=" in fc
+
+    def test_build_filter_complex_without_speech(self, tmp_path):
+        from app.ai.video_edit.music_mixer import MusicMixer
+        mixer = MusicMixer()
+        fake_track = tmp_path / "track.mp3"
+        fc, aout = mixer.build_filter_complex(fake_track, has_speech=False)
+        assert aout == "[aout]"
+        assert "[0:a]" not in fc
+        assert "amix" not in fc
+        assert "[1:a]aloop" in fc
+
+
+# ── AIVideoEditor Command Builder ──────────────────────────────────────────────
+
+class TestAIVideoEditorCommandBuilder:
+    def test_cmd_builder_basic(self, tmp_path):
+        from app.ai.video_edit.editor import AIVideoEditor
+        src = tmp_path / "in.mp4"
+        out = tmp_path / "out.mp4"
+        cmd = AIVideoEditor._build_ffmpeg_cmd(
+            source=src,
+            output=out,
+            video_filter="scale=1920:1080",
+            audio_filter="loudnorm=I=-16",
+            has_audio=True,
+        )
+        assert cmd[0] == "ffmpeg"
+        assert "-vf" in cmd
+        assert "scale=1920:1080" in cmd
+        assert "-af" in cmd
+        assert "-c:a" in cmd
+        assert str(out) == cmd[-1]
+
+    def test_cmd_builder_music_mix(self, tmp_path):
+        from app.ai.video_edit.editor import AIVideoEditor
+        src = tmp_path / "in.mp4"
+        out = tmp_path / "out.mp4"
+        music = tmp_path / "bg.mp3"
+        cmd = AIVideoEditor._build_ffmpeg_cmd(
+            source=src,
+            output=out,
+            video_filter="null",
+            filter_complex="[0:a]loudnorm[aout]",
+            audio_out_label="[aout]",
+            music_path=music,
+            has_audio=True,
+        )
+        assert "-filter_complex" in cmd
+        assert "-shortest" in cmd
+        assert "-map" in cmd
+        assert "[aout]" in cmd
+
+    def test_cmd_builder_no_audio(self, tmp_path):
+        from app.ai.video_edit.editor import AIVideoEditor
+        src = tmp_path / "in.mp4"
+        out = tmp_path / "out.mp4"
+        cmd = AIVideoEditor._build_ffmpeg_cmd(
+            source=src,
+            output=out,
+            video_filter="null",
+            has_audio=False,
+        )
+        assert "-an" in cmd
+        assert "-c:a" not in cmd

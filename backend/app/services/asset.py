@@ -45,7 +45,7 @@ _DOCUMENT_MIME_PREFIXES = (
 
 
 class AssetService:
-    MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB
+    MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB
 
     def __init__(
         self,
@@ -132,23 +132,27 @@ class AssetService:
         # Stream upload to disk in 1MB chunks to prevent memory bloat
         import tempfile
         from app.storage.minio import upload_file
-        with tempfile.NamedTemporaryFile(prefix="mf-upload-", delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-            total_read = 0
+
+        tmp = tempfile.NamedTemporaryFile(prefix="mf-upload-", delete=False)
+        tmp_path = Path(tmp.name)
+        total_read = 0
+        try:
             while chunk := await upload.read(1024 * 1024):
                 total_read += len(chunk)
                 if total_read > self.MAX_UPLOAD_BYTES:
-                    tmp_path.unlink(missing_ok=True)
-                    raise ValidationError("file exceeds maximum upload size")
+                    raise ValidationError("file exceeds maximum upload size (max 4GB)")
                 tmp.write(chunk)
+            tmp.close()
 
-        if total_read == 0:
-            tmp_path.unlink(missing_ok=True)
-            raise ValidationError("file is empty")
+            if total_read == 0:
+                raise ValidationError("file is empty")
 
-        try:
             upload_file(tmp_path, UPLOADS_BUCKET, storage_path, content_type=mime_type)
         finally:
+            try:
+                tmp.close()
+            except Exception:
+                pass
             tmp_path.unlink(missing_ok=True)
 
         asset = await self._assets.create(

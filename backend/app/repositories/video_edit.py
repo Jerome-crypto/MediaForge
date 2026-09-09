@@ -24,6 +24,8 @@ class VideoEditRepository:
         apply_bg_blur: bool,
         target_aspect_ratio: str | None,
         brand_caption_colour: str | None,
+        motion_graphics_json: str | None = None,
+        music_mood: str | None = None,
     ) -> VideoEditJob:
         job = VideoEditJob(
             asset_id=asset_id,
@@ -33,6 +35,8 @@ class VideoEditRepository:
             apply_bg_blur=apply_bg_blur,
             target_aspect_ratio=target_aspect_ratio,
             brand_caption_colour=brand_caption_colour,
+            motion_graphics_json=motion_graphics_json,
+            music_mood=music_mood,
             status=EditJobStatus.QUEUED.value,
         )
         self._session.add(job)

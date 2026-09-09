@@ -1,8 +1,6 @@
 """Background blur / removal processor."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from app.core.logging import get_logger
 
 log = get_logger("mediaforge.video_edit.background")

@@ -202,6 +202,16 @@ function ConfigureStep({
   setColorGrade,
   aspectRatio,
   setAspectRatio,
+  musicMood,
+  setMusicMood,
+  motionTitle,
+  setMotionTitle,
+  speakerName,
+  setSpeakerName,
+  speakerRole,
+  setSpeakerRole,
+  accentColour,
+  setAccentColour,
   onBack,
   onStart,
 }: {
@@ -212,6 +222,16 @@ function ConfigureStep({
   setColorGrade: (v: string) => void;
   aspectRatio: string;
   setAspectRatio: (v: string) => void;
+  musicMood: string;
+  setMusicMood: (v: string) => void;
+  motionTitle: string;
+  setMotionTitle: (v: string) => void;
+  speakerName: string;
+  setSpeakerName: (v: string) => void;
+  speakerRole: string;
+  setSpeakerRole: (v: string) => void;
+  accentColour: string;
+  setAccentColour: (v: string) => void;
   onBack: () => void;
   onStart: () => void;
 }) {
@@ -341,6 +361,96 @@ function ConfigureStep({
                 <span className="text-[10px] text-slate-400 text-center">{r.sub}</span>
               </button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Background Music */}
+      {features.find(f => f.id === "music")?.enabled && (
+        <div>
+          <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">Background Music Mood</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { id: "upbeat",      label: "🚀 Upbeat",      sub: "Tech / Tutorial" },
+              { id: "corporate",   label: "💼 Corporate",   sub: "Presentations" },
+              { id: "cinematic",   label: "🎬 Cinematic",   sub: "Documentaries" },
+              { id: "documentary", label: "🌍 Documentary", sub: "NGO / Awareness" },
+              { id: "social_hype", label: "🔥 Social Hype", sub: "TikTok / Reels" },
+              { id: "calm",        label: "🌙 Calm",        sub: "Ambient / Demo" },
+              { id: "emotional",   label: "🎹 Emotional",   sub: "Human Stories" },
+            ].map(m => (
+              <button
+                key={m.id}
+                onClick={() => setMusicMood(m.id)}
+                className="py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all text-left"
+                style={{
+                  background: musicMood === m.id ? "#FDF2F8" : "white",
+                  borderColor: musicMood === m.id ? "#EC4899" : "#E2E8F0",
+                  color: musicMood === m.id ? "#9D174D" : "#64748B",
+                  boxShadow: musicMood === m.id ? "0 0 0 1.5px #EC489930" : "none",
+                }}
+              >
+                <div>{m.label}</div>
+                <div className="text-[10px] mt-0.5 opacity-70">{m.sub}</div>
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-400 mt-2">Music plays at 12% volume under speech — never distracting.</p>
+        </div>
+      )}
+
+      {/* Motion Graphics */}
+      {features.find(f => f.id === "graphics")?.enabled && (
+        <div>
+          <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">Motion Graphics</h2>
+          <div className="space-y-3 p-4 rounded-2xl" style={{ background: "#F0FDF4", border: "1.5px solid #BBF7D0" }}>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Show / Episode Title</label>
+              <input
+                type="text"
+                value={motionTitle}
+                onChange={e => setMotionTitle(e.target.value)}
+                placeholder="e.g. The Weekly Podcast, Episode 12"
+                className="w-full px-3 py-2.5 rounded-xl border text-sm outline-none transition-all"
+                style={{ borderColor: "#BBF7D0", background: "white" }}
+              />
+              <p className="text-[10px] text-slate-400 mt-1">Fades in + out over the first 3 seconds</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Speaker Name</label>
+                <input
+                  type="text"
+                  value={speakerName}
+                  onChange={e => setSpeakerName(e.target.value)}
+                  placeholder="e.g. Jane Smith"
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm outline-none transition-all"
+                  style={{ borderColor: "#BBF7D0", background: "white" }}
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Role / Title</label>
+                <input
+                  type="text"
+                  value={speakerRole}
+                  onChange={e => setSpeakerRole(e.target.value)}
+                  placeholder="e.g. CEO, MediaForge"
+                  className="w-full px-3 py-2.5 rounded-xl border text-sm outline-none transition-all"
+                  style={{ borderColor: "#BBF7D0", background: "white" }}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="text-xs font-bold text-slate-600">Accent Colour</label>
+              <input
+                type="color"
+                value={accentColour}
+                onChange={e => setAccentColour(e.target.value)}
+                className="w-10 h-8 rounded-lg border cursor-pointer"
+                style={{ borderColor: "#BBF7D0" }}
+              />
+              <span className="text-xs text-slate-500 font-mono">{accentColour}</span>
+            </div>
           </div>
         </div>
       )}
@@ -563,6 +673,11 @@ export function AIVideoStudio({ navigate }: Props) {
   const [features, setFeatures] = useState<AIFeature[]>(DEFAULT_FEATURES);
   const [colorGrade, setColorGrade] = useState("cinematic");
   const [aspectRatio, setAspectRatio] = useState("9:16");
+  const [musicMood, setMusicMood] = useState("calm");
+  const [motionTitle, setMotionTitle] = useState("");
+  const [speakerName, setSpeakerName] = useState("");
+  const [speakerRole, setSpeakerRole] = useState("");
+  const [accentColour, setAccentColour] = useState("#15803D");
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobResult, setJobResult] = useState<any>(null);
@@ -602,6 +717,8 @@ export function AIVideoStudio({ navigate }: Props) {
       const autoCaptions = features.find(f => f.id === "captions")?.enabled ?? true;
       const colorEnabled = features.find(f => f.id === "color")?.enabled ?? true;
       const cropEnabled = features.find(f => f.id === "crop")?.enabled ?? true;
+      const musicEnabled = features.find(f => f.id === "music")?.enabled ?? false;
+      const graphicsEnabled = features.find(f => f.id === "graphics")?.enabled ?? false;
 
       // Map aspect ratio + color look to matching preset
       const look = colorEnabled ? colorGrade : "none";
@@ -611,18 +728,27 @@ export function AIVideoStudio({ navigate }: Props) {
         if (look === "cinematic") chosenPreset = "social_reel_cinematic";
         else if (look === "natural") chosenPreset = "social_reel_natural";
         else if (look === "none") chosenPreset = "social_reel_none";
-        else chosenPreset = "social_reel"; // vibrant default
+        else chosenPreset = "social_reel";
       } else if (aspectRatio === "1:1") {
         if (look === "cinematic") chosenPreset = "square_cinematic";
         else if (look === "vibrant") chosenPreset = "square_vibrant";
         else if (look === "none") chosenPreset = "square_none";
-        else chosenPreset = "ngo_awareness"; // natural default
-      } else { // "16:9"
+        else chosenPreset = "ngo_awareness";
+      } else {
         if (look === "vibrant") chosenPreset = "podcast_vibrant";
         else if (look === "natural") chosenPreset = "podcast";
         else if (look === "none") chosenPreset = "documentary_none";
-        else chosenPreset = "documentary"; // cinematic default
+        else chosenPreset = "documentary";
       }
+
+      const motionGraphicsPayload = graphicsEnabled && (motionTitle || speakerName) ? {
+        title: motionTitle,
+        speaker_name: speakerName,
+        speaker_role: speakerRole,
+        accent_colour: accentColour,
+        show_intro: Boolean(motionTitle),
+        show_lower_third: Boolean(speakerName),
+      } : undefined;
 
       const jobRes = await api.startAIEdit({
         asset_id: assetId,
@@ -630,6 +756,8 @@ export function AIVideoStudio({ navigate }: Props) {
         target_aspect_ratio: cropEnabled ? (aspectRatio as any) : undefined,
         remove_silences: removeSilences,
         brand_caption_colour: autoCaptions ? undefined : "DISABLED",
+        music_mood: musicEnabled ? musicMood : undefined,
+        motion_graphics: motionGraphicsPayload,
       });
 
       setJobId(jobRes.job_id);
@@ -649,6 +777,10 @@ export function AIVideoStudio({ navigate }: Props) {
     setJobId(null);
     setJobResult(null);
     setFeatures(DEFAULT_FEATURES);
+    setMotionTitle("");
+    setSpeakerName("");
+    setSpeakerRole("");
+    setMusicMood("calm");
     setStep(1);
   };
 
@@ -700,6 +832,16 @@ export function AIVideoStudio({ navigate }: Props) {
             setColorGrade={setColorGrade}
             aspectRatio={aspectRatio}
             setAspectRatio={setAspectRatio}
+            musicMood={musicMood}
+            setMusicMood={setMusicMood}
+            motionTitle={motionTitle}
+            setMotionTitle={setMotionTitle}
+            speakerName={speakerName}
+            setSpeakerName={setSpeakerName}
+            speakerRole={speakerRole}
+            setSpeakerRole={setSpeakerRole}
+            accentColour={accentColour}
+            setAccentColour={setAccentColour}
             onBack={() => setStep(1)}
             onStart={handleStart}
           />

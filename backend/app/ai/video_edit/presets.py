@@ -1,7 +1,7 @@
 """Edit presets — caption style + color grade + aspect ratio bundles."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 AspectRatio = Literal["16:9", "9:16", "1:1"]

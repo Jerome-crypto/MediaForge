@@ -104,6 +104,12 @@ class SmartCrop:
             raw_y = face_cy - crop_h // 2
             crop_y = max(0, min(dims.height - crop_h, raw_y))
 
+        # FFmpeg yuv420p requires even width, height, and offsets
+        crop_w = crop_w - (crop_w % 2)
+        crop_h = crop_h - (crop_h % 2)
+        crop_x = crop_x - (crop_x % 2)
+        crop_y = crop_y - (crop_y % 2)
+
         return CropParams(
             crop_w=crop_w,
             crop_h=crop_h,

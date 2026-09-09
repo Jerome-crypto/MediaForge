@@ -556,6 +556,15 @@ export const api = {
     apply_bg_blur?: boolean;
     target_aspect_ratio?: string;
     brand_caption_colour?: string;
+    music_mood?: string;
+    motion_graphics?: {
+      title?: string;
+      speaker_name?: string;
+      speaker_role?: string;
+      accent_colour?: string;
+      show_intro?: boolean;
+      show_lower_third?: boolean;
+    };
   }): Promise<{
     job_id: string;
     status: string;

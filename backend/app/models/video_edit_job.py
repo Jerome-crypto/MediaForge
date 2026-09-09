@@ -27,6 +27,8 @@ class VideoEditJob(UUIDPKMixin, TimestampMixin, Base):
     remove_silences: Mapped[bool] = mapped_column(sa.Boolean, default=True, nullable=False)
     apply_bg_blur: Mapped[bool] = mapped_column(sa.Boolean, default=False, nullable=False)
     brand_caption_colour: Mapped[str | None] = mapped_column(sa.String(16), nullable=True)
+    motion_graphics_json: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    music_mood: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
 
     # Status tracking
     status: Mapped[str] = mapped_column(

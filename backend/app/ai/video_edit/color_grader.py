@@ -48,7 +48,8 @@ class ColorGrader:
         """
         filters = self.build_vf(grade)
         if ass_path:
-            # Escape Windows backslashes for FFmpeg filter syntax
+            # Escape Windows backslashes and colons for FFmpeg filter syntax
             escaped = ass_path.replace("\\", "/").replace(":", "\\:")
-            filters += f",ass='{escaped}'"
+            ass_filter = f"ass='{escaped}'"
+            filters = f"{filters},{ass_filter}" if filters else ass_filter
         return filters
