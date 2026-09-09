@@ -597,13 +597,39 @@ export function AIVideoStudio({ navigate }: Props) {
         throw new Error("Failed to upload video asset for AI editing.");
       }
 
-      // 3. Trigger AI video editing job
-      const removeSilences = features.find(f => f.id === "silence")?.enabled ?? true;
+      // 3. Extract user-selected toggles and parameters
+      const removeSilences = features.find(f => f.id === "cuts")?.enabled ?? true;
+      const autoCaptions = features.find(f => f.id === "captions")?.enabled ?? true;
+      const colorEnabled = features.find(f => f.id === "color")?.enabled ?? true;
+      const cropEnabled = features.find(f => f.id === "crop")?.enabled ?? true;
+
+      // Map aspect ratio + color look to matching preset
+      const look = colorEnabled ? colorGrade : "none";
+      let chosenPreset = "social_reel";
+
+      if (aspectRatio === "9:16") {
+        if (look === "cinematic") chosenPreset = "social_reel_cinematic";
+        else if (look === "natural") chosenPreset = "social_reel_natural";
+        else if (look === "none") chosenPreset = "social_reel_none";
+        else chosenPreset = "social_reel"; // vibrant default
+      } else if (aspectRatio === "1:1") {
+        if (look === "cinematic") chosenPreset = "square_cinematic";
+        else if (look === "vibrant") chosenPreset = "square_vibrant";
+        else if (look === "none") chosenPreset = "square_none";
+        else chosenPreset = "ngo_awareness"; // natural default
+      } else { // "16:9"
+        if (look === "vibrant") chosenPreset = "podcast_vibrant";
+        else if (look === "natural") chosenPreset = "podcast";
+        else if (look === "none") chosenPreset = "documentary_none";
+        else chosenPreset = "documentary"; // cinematic default
+      }
+
       const jobRes = await api.startAIEdit({
         asset_id: assetId,
-        preset: "documentary",
-        target_aspect_ratio: aspectRatio,
+        preset: chosenPreset,
+        target_aspect_ratio: cropEnabled ? (aspectRatio as any) : undefined,
         remove_silences: removeSilences,
+        brand_caption_colour: autoCaptions ? undefined : "DISABLED",
       });
 
       setJobId(jobRes.job_id);

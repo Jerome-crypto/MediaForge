@@ -64,15 +64,17 @@ class AIVideoEditor:
         started = time.perf_counter()
         preset = get_preset(preset_name)
 
-        # Optional caption colour override (brand kit)
-        if brand_caption_colour:
+        # Disable captions if explicitly toggled off
+        if brand_caption_colour == "DISABLED":
+            whisper_segments = None
+        elif brand_caption_colour:
             from dataclasses import replace
             caption_style = replace(preset.caption, karaoke_colour=brand_caption_colour)
             from dataclasses import replace as dc_replace
             preset = dc_replace(preset, caption=caption_style)
 
         aspect = target_aspect_ratio or preset.aspect_ratio
-        bg_blur = apply_bg_blur if apply_bg_blur is not None else (preset.bg_blur_radius > 0)
+        bg_blur = bool(apply_bg_blur)
 
         with tempfile.TemporaryDirectory(prefix="mf-edit-") as tmp:
             work = Path(tmp)
@@ -132,14 +134,14 @@ class AIVideoEditor:
             if bg_blur and preset.bg_blur_radius > 0:
                 vf_parts.append(self._bg.build_blur_vf(preset.bg_blur_radius))
 
-            # Color grade (always applied)
+            # Color grade (if not neutral)
             grade_vf = self._grader.build_vf(preset.grade)
-            vf_parts.append(grade_vf)
+            if grade_vf:
+                vf_parts.append(grade_vf)
 
             # ASS captions MUST be last in the vf chain
             if ass_path:
-                escaped = str(ass_path).replace("\\", "/").replace(":", "\\:")
-                vf_parts.append(f"ass='{escaped}'")
+                vf_parts.append(f"ass={ass_path.name}")
 
             video_filter = ",".join(vf_parts) if vf_parts else "null"
 
@@ -165,7 +167,7 @@ class AIVideoEditor:
             log.info("editor.ffmpeg_start", cmd=" ".join(cmd[:6]))
 
             try:
-                subprocess.run(cmd, check=True, capture_output=True, timeout=1800)
+                subprocess.run(cmd, check=True, capture_output=True, timeout=1800, cwd=str(work))
             except subprocess.CalledProcessError as exc:
                 stderr = (exc.stderr or b"").decode("utf-8", errors="replace")[-600:]
                 log.error("editor.ffmpeg_failed", stderr=stderr)

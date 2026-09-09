@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import uuid
 
+import httpx
+
 from app.ai.knowledge.service import KnowledgeGenerationService
 from app.core.logging import configure_logging, get_logger
 from app.db.sync_session import sync_session_scope
@@ -76,6 +78,22 @@ class KnowledgeRunner:
                     "application/json",
                 )
                 log.info("knowledge.generation_complete", transcript_id=transcript_id)
+            except httpx.HTTPStatusError as exc:
+                knowledge_repo.mark_failed_sync(record, str(exc))
+                if asset:
+                    asset.processing_status = "failed"
+                transcript.error_message = str(exc)
+                transcript_repo.update_sync(transcript)
+                if exc.response.status_code == 401:
+                    # Permanent auth failure — do NOT re-raise, no point retrying
+                    log.error(
+                        "knowledge.generation_failed_auth",
+                        transcript_id=transcript_id,
+                        status=401,
+                    )
+                    return
+                log.exception("knowledge.generation_failed", transcript_id=transcript_id)
+                raise
             except Exception as exc:
                 knowledge_repo.mark_failed_sync(record, str(exc))
                 if asset:

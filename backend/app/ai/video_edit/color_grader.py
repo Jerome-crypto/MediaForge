@@ -16,7 +16,16 @@ class ColorGrader:
     """
 
     def build_vf(self, grade: ColorGrade) -> str:
-        """Return a comma-joined FFmpeg video filter string."""
+        """Return a comma-joined FFmpeg video filter string, or empty string if neutral."""
+        if (
+            abs(grade.brightness) < 1e-4
+            and abs(grade.contrast - 1.0) < 1e-4
+            and abs(grade.saturation - 1.0) < 1e-4
+            and abs(grade.gamma - 1.0) < 1e-4
+            and not grade.extra_vf
+        ):
+            return ""
+
         parts: list[str] = []
 
         eq = (

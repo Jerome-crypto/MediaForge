@@ -151,43 +151,44 @@ class SmartCrop:
     def _run_face_detection(video_path: Path) -> tuple[int, int, int, int] | None:
         """
         Extract a mid-point frame and run OpenCV Haar cascade face detection.
-        Returns (x, y, w, h) of the largest face or None.
+        Returns (x, y, w, h) of the largest face or None (falling back to center crop).
         """
         try:
             import cv2  # type: ignore[import]
-        except ImportError:
-            log.debug("smart_crop.opencv_not_installed")
+            if not hasattr(cv2, "CascadeClassifier") or not hasattr(cv2, "data"):
+                return None
+
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
+                frame_path = f.name
+
+            cmd = [
+                "ffmpeg", "-y", "-ss", "2",
+                "-i", str(video_path),
+                "-frames:v", "1",
+                "-q:v", "2",
+                frame_path,
+            ]
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                return None
+
+            frame = cv2.imread(frame_path)
+            if frame is None:
+                return None
+
+            cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+            cascade = cv2.CascadeClassifier(cascade_path)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(60, 60))
+
+            if len(faces) == 0:
+                return None
+
+            # Return the largest detected face
+            largest = max(faces, key=lambda f: f[2] * f[3])
+            return tuple(int(v) for v in largest)  # type: ignore[return-value]
+        except Exception as exc:
+            log.debug("smart_crop.face_detection_fallback", error=str(exc))
             return None
-
-        # Extract single frame at ~5s (or 0 if shorter)
-        import tempfile
-        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
-            frame_path = f.name
-
-        cmd = [
-            "ffmpeg", "-y", "-ss", "5",
-            "-i", str(video_path),
-            "-frames:v", "1",
-            "-q:v", "2",
-            frame_path,
-        ]
-        try:
-            subprocess.run(cmd, capture_output=True, timeout=15, check=False)
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            return None
-
-        frame = cv2.imread(frame_path)
-        if frame is None:
-            return None
-
-        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-        cascade = cv2.CascadeClassifier(cascade_path)
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(60, 60))
-
-        if len(faces) == 0:
-            return None
-
-        # Return the largest detected face
-        largest = max(faces, key=lambda f: f[2] * f[3])
-        return tuple(int(v) for v in largest)  # type: ignore[return-value]

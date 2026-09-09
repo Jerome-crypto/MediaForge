@@ -27,6 +27,20 @@ class FFmpegService:
                 f"unsupported video format: {ext}. Supported: {', '.join(sorted(SUPPORTED_VIDEO_EXTENSIONS))}"
             )
 
+    def _has_audio(self, video_path: Path) -> bool:
+        cmd = [
+            "ffprobe", "-v", "error",
+            "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(video_path),
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            return bool(res.stdout.strip())
+        except Exception:
+            return False
+
     def extract_audio(self, video_path: Path, output_path: Path | None = None) -> AudioExtractionResult:
         self.validate_video(video_path.name)
         if not video_path.exists():
@@ -35,20 +49,32 @@ class FFmpegService:
         if output_path is None:
             output_path = video_path.with_suffix(".wav")
 
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(video_path),
-            "-vn",
-            "-acodec",
-            "pcm_s16le",
-            "-ar",
-            "16000",
-            "-ac",
-            "1",
-            str(output_path),
-        ]
+        if not self._has_audio(video_path):
+            duration = max(1.0, self._probe_duration(video_path))
+            cmd = [
+                "ffmpeg", "-y",
+                "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+                "-t", str(duration),
+                "-acodec", "pcm_s16le",
+                "-ar", "16000",
+                "-ac", "1",
+                str(output_path),
+            ]
+        else:
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(video_path),
+                "-vn",
+                "-acodec",
+                "pcm_s16le",
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                str(output_path),
+            ]
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True)
         except FileNotFoundError as exc:

@@ -14,12 +14,16 @@ from app.core.logging import get_logger
 log = get_logger("mediaforge.ai.whisper")
 
 
+from dataclasses import asdict, dataclass, field
+
+
 @dataclass(slots=True)
 class WhisperSegment:
     start: float
     end: float
     text: str
     confidence: float
+    words: list[dict] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -103,12 +107,21 @@ class WhisperService:
         for seg in raw_segments:
             conf = float(seg.get("confidence", 0.95))
             confidences.append(conf)
+            seg_words = [
+                {
+                    "word": str(w.get("word", "")).strip(),
+                    "start": round(float(w.get("start", 0.0)), 2),
+                    "end": round(float(w.get("end", 0.0)), 2),
+                }
+                for w in seg.get("words", [])
+            ]
             segments.append(
                 WhisperSegment(
                     start=round(float(seg.get("start", 0.0)), 2),
                     end=round(float(seg.get("end", 0.0)), 2),
                     text=str(seg.get("text", "")).strip(),
                     confidence=round(conf, 4),
+                    words=seg_words,
                 )
             )
 
@@ -125,9 +138,14 @@ class WhisperService:
         )
 
     def _transcribe_local(self, audio_path: Path) -> TranscriptionResult:
-        """Local speech-to-text via faster-whisper."""
+        """Local speech-to-text via faster-whisper with word timestamps."""
         model = _load_local_model()
-        segments_iter, info = model.transcribe(str(audio_path), beam_size=5, vad_filter=True)
+        segments_iter, info = model.transcribe(
+            str(audio_path),
+            beam_size=5,
+            vad_filter=True,
+            word_timestamps=True,
+        )
 
         segments: list[WhisperSegment] = []
         texts: list[str] = []
@@ -135,12 +153,21 @@ class WhisperService:
 
         for segment in segments_iter:
             confidence = max(0.0, min(1.0, 1.0 + segment.avg_logprob))
+            seg_words = []
+            if getattr(segment, "words", None):
+                for w in segment.words:
+                    seg_words.append({
+                        "word": str(w.word).strip(),
+                        "start": round(float(w.start), 2),
+                        "end": round(float(w.end), 2),
+                    })
             segments.append(
                 WhisperSegment(
-                    start=segment.start,
-                    end=segment.end,
+                    start=round(float(segment.start), 2),
+                    end=round(float(segment.end), 2),
                     text=segment.text.strip(),
                     confidence=round(confidence, 4),
+                    words=seg_words,
                 )
             )
             texts.append(segment.text.strip())

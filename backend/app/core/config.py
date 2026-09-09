@@ -7,11 +7,29 @@ the backend root). Every MediaForge-specific variable is namespaced
 from __future__ import annotations
 
 import os
+import glob
+import shutil
 from functools import lru_cache
 from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def ensure_ffmpeg_in_path() -> None:
+    """Ensure ffmpeg and ffprobe are on PATH (e.g. Gyan.FFmpeg from winget)."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        user_home = os.path.expanduser("~")
+        candidates = glob.glob(
+            os.path.join(user_home, "AppData", "Local", "Microsoft", "WinGet", "Packages", "**", "ffmpeg.exe"),
+            recursive=True,
+        )
+        if candidates:
+            bin_dir = os.path.dirname(candidates[0])
+            os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+
+
+ensure_ffmpeg_in_path()
 
 
 class Settings(BaseSettings):

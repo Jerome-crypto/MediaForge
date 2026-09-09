@@ -9,7 +9,7 @@ from pydantic import Field
 
 from app.schemas.common import SchemaBase
 
-EditPresetName = Literal["podcast", "social_reel", "documentary", "corporate", "ngo_awareness"]
+EditPresetName = str
 AspectRatioOverride = Literal["16:9", "9:16", "1:1"]
 
 

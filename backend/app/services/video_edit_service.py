@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -141,6 +142,8 @@ def run_edit_job_sync(job_id: str) -> None:
     from app.models.asset import Asset, AssetType
     from app.models.transcript import Transcript
     from app.models.video_edit_job import EditJobStatus, VideoEditJob
+    from app.core.config import ensure_ffmpeg_in_path
+    ensure_ffmpeg_in_path()
 
     log.info("video_edit.worker_start", job_id=job_id)
 
@@ -169,6 +172,7 @@ def run_edit_job_sync(job_id: str) -> None:
             return
 
         project_id = asset.project_id
+        asset_id = asset.id
         file_name = asset.file_name
         storage_key = asset.storage_path
         preset = job.preset
@@ -204,11 +208,111 @@ def run_edit_job_sync(job_id: str) -> None:
             # Stream download to disk — avoids loading hundreds of MBs into RAM
             download_file(UPLOADS_BUCKET, storage_key, src_path)
 
+            # On-the-fly transcription if transcript is not pre-cached and captions requested
+            if whisper_segments is None and brand_caption_colour != "DISABLED":
+                try:
+                    with sync_session_scope() as session:
+                        job_row = session.execute(
+                            sa_select(VideoEditJob).where(VideoEditJob.id == uuid.UUID(job_id))
+                        ).scalar_one()
+                        job_row.progress_percent = 25
+                        session.commit()
+
+                    # Probe if video contains an audio stream
+                    has_audio = False
+                    try:
+                        probe_cmd = [
+                            "ffprobe", "-v", "error",
+                            "-select_streams", "a:0",
+                            "-show_entries", "stream=codec_type",
+                            "-of", "default=noprint_wrappers=1:nokey=1",
+                            str(src_path),
+                        ]
+                        probe_res = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=10)
+                        has_audio = bool(probe_res.stdout.strip())
+                        log.info("video_edit.audio_probe_result", has_audio=has_audio, stdout=probe_res.stdout.strip(), stderr=probe_res.stderr.strip())
+                    except Exception as probe_err:
+                        log.warning("video_edit.audio_probe_error", error=str(probe_err))
+                        has_audio = False
+
+                    if not has_audio:
+                        log.info("video_edit.no_audio_track_skipping_captions", asset_id=str(asset_id))
+                    else:
+                        log.info("video_edit.transcribing_on_the_fly", asset_id=str(asset_id))
+                        caption_audio = work / "audio_for_transcription.wav"
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-y",
+                                "-i", str(src_path),
+                                "-vn",
+                                "-acodec", "pcm_s16le",
+                                "-ar", "16000",
+                                "-ac", "1",
+                                str(caption_audio),
+                            ],
+                            check=True,
+                            capture_output=True,
+                            timeout=120,
+                        )
+                        if caption_audio.exists() and caption_audio.stat().st_size > 1000:
+                            from app.ai.whisper.service import WhisperService
+                            whisper_res = WhisperService().transcribe(caption_audio)
+                            if whisper_res.segments:
+                                whisper_segments = [
+                                    {
+                                        "start": s.start,
+                                        "end": s.end,
+                                        "text": s.text,
+                                        "words": getattr(s, "words", None) or [],
+                                    }
+                                    for s in whisper_res.segments
+                                ]
+                                log.info(
+                                    "video_edit.on_the_fly_transcription_done",
+                                    segments=len(whisper_segments),
+                                    text_sample=whisper_res.text[:60],
+                                )
+                                # Cache transcript to MinIO and database
+                                try:
+                                    from app.storage.minio import put_object
+                                    t_json_bytes = whisper_res.to_json().encode("utf-8")
+                                    t_key = f"{project_id}/transcripts/{asset_id}.json"
+                                    put_object(TRANSCRIPTS_BUCKET, t_key, t_json_bytes, content_type="application/json")
+                                    with sync_session_scope() as session:
+                                        t_row = session.execute(
+                                            sa_select(Transcript).where(Transcript.asset_id == asset_id)
+                                        ).scalars().first()
+                                        if not t_row:
+                                            t_row = Transcript(
+                                                asset_id=asset_id,
+                                                project_id=project_id,
+                                                language=whisper_res.language,
+                                                content=whisper_res.text,
+                                                word_count=len(whisper_res.text.split()),
+                                                duration=whisper_res.duration,
+                                                confidence_score=whisper_res.confidence_score,
+                                                status="completed",
+                                                json_storage_path=t_key,
+                                            )
+                                            session.add(t_row)
+                                        else:
+                                            t_row.content = whisper_res.text
+                                            t_row.word_count = len(whisper_res.text.split())
+                                            t_row.duration = whisper_res.duration
+                                            t_row.confidence_score = whisper_res.confidence_score
+                                            t_row.status = "completed"
+                                            t_row.json_storage_path = t_key
+                                        session.commit()
+                                except Exception as cache_err:
+                                    log.warning("video_edit.transcript_cache_failed", error=str(cache_err))
+                except Exception as exc:
+                    log.warning("video_edit.on_the_fly_transcription_failed", error=str(exc))
+
             with sync_session_scope() as session:
                 job_row = session.execute(
                     sa_select(VideoEditJob).where(VideoEditJob.id == uuid.UUID(job_id))
                 ).scalar_one()
-                job_row.progress_percent = 40
+                job_row.progress_percent = 50
                 session.commit()
 
             # Execute single-pass AI Video Editor
