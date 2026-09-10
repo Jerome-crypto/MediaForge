@@ -107,7 +107,14 @@ export function Dashboard({ navigate, user }: Props) {
             return (
               <button
                 key={action.id}
-                onClick={() => navigate("create", { template: { category: action.id, title: action.title, description: action.desc } })}
+                onClick={() => navigate("create", {
+                  template: {
+                    category: action.id,
+                    suggested_content_type: action.id,
+                    title: action.title,
+                    description: action.desc,
+                  },
+                })}
                 className="flex flex-col items-start p-4 rounded-2xl text-left transition-all hover:shadow-md active:scale-98"
                 style={{ background: "white", border: "1.5px solid #E2E8F0" }}
               >

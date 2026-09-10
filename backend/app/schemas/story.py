@@ -38,7 +38,7 @@ class StoryScoreResponse(SchemaBase):
 class StoryResponse(SchemaBase):
     id: uuid.UUID
     project_id: uuid.UUID
-    knowledge_record_id: uuid.UUID
+    knowledge_record_id: uuid.UUID | None = None
     story_type: str
     audience: str
     framework_type: str
@@ -62,11 +62,13 @@ class StoryListResponse(SchemaBase):
 
 
 class GenerateStoryRequest(SchemaBase):
-    knowledge_record_id: uuid.UUID
-    story_types: list[str] = Field(min_length=1)
-    audience: str = "donors"
+    project_id: uuid.UUID | None = None
+    knowledge_record_id: uuid.UUID | None = None
+    story_types: list[str] = Field(default_factory=lambda: ["impact_story"])
+    audience: str = "general"
+    prompt: str | None = None
     supplemental_text: str | None = None
-    background: bool = True
+    background: bool = False
     framework_type: str | None = None
 
 

@@ -49,7 +49,7 @@ export function GenerationScreen({ navigate, params }: Props) {
       stageList.push({ id: "narration", label: "Generating Voice Narration (Edge-TTS / Neural)" });
     }
 
-    if (outputs.some(o => ["video", "clips", "documentary_video", "story"].includes(o))) {
+    if (outputs.some(o => ["video", "clips", "documentary_video", "documentary", "story"].includes(o))) {
       stageList.push({ id: "video", label: "Composing Video Project Timeline" });
     }
 
@@ -103,7 +103,10 @@ export function GenerationScreen({ navigate, params }: Props) {
           appendLog("Processing media files and extracting speech transcript...");
           try {
             const assets = await api.listProjectAssets(projectId);
-            const audioOrVideo = assets.items?.find((a: any) => a.asset_type === "audio" || a.asset_type === "video");
+            const audioOrVideo = assets.items?.find((a: any) => 
+              a.file_type === "audio" || a.file_type === "video" || 
+              a.mime_type?.startsWith("audio/") || a.mime_type?.startsWith("video/")
+            );
             if (audioOrVideo) {
               await api.requestTranscription(projectId, audioOrVideo.id).catch(() => {});
             }
@@ -122,6 +125,7 @@ export function GenerationScreen({ navigate, params }: Props) {
         let successCount = 0;
         let lastErr = "";
         let generatedStoryId: string | null = null;
+        const generatedTexts: Record<string, string> = {};
 
         for (const output of requestedOutputs) {
           try {
@@ -131,6 +135,9 @@ export function GenerationScreen({ navigate, params }: Props) {
             const contentRes = await api.generateContent(projectId, output, outputPrompt);
             if (contentRes?.id && output === "story") {
               generatedStoryId = contentRes.id;
+            }
+            if (contentRes?.content) {
+              generatedTexts[output] = contentRes.content;
             }
             successCount++;
             appendLog(`Generated ${output} content successfully.`);
@@ -150,14 +157,28 @@ export function GenerationScreen({ navigate, params }: Props) {
           try {
             const voicesRes = await api.listVoices();
             const defaultVoice = voicesRes.items?.[0];
-            const voiceId = defaultVoice ? defaultVoice.id : undefined;
-            const narrationText = [
-              params?.projectName || "MediaForge Production",
-              params?.goal ? `Goal: ${params.goal}` : "",
-              params?.audience ? `For: ${params.audience}` : "",
-            ].filter(Boolean).join(". ");
+            const voiceId = params?.voice || (defaultVoice ? defaultVoice.id : undefined);
+            
+            // Prefer actual generated script over raw metadata
+            let narrationText = generatedTexts["podcast"] || generatedTexts["story"] || generatedTexts["transcript"] || "";
+            if (narrationText) {
+              // Strip markdown headers and sound cues for natural voice reading
+              const lines = narrationText
+                .split("\n")
+                .filter(l => !l.startsWith("#") && !l.trim().startsWith("[INTRO") && !l.trim().startsWith("[OUTRO") && !l.trim().startsWith("**["))
+                .join(" ")
+                .replace(/\*\*/g, "")
+                .trim();
+              narrationText = (lines.length > 900 ? lines.slice(0, 900) : lines) || narrationText.slice(0, 900);
+            } else {
+              narrationText = [
+                params?.projectName || "MediaForge Production",
+                params?.goal ? `Goal: ${params.goal}` : "",
+                params?.audience ? `For: ${params.audience}` : "",
+              ].filter(Boolean).join(". ");
+            }
 
-            if (voiceId) {
+            if (voiceId && narrationText) {
               await api.generateNarration({
                 project_id: projectId,
                 voice_id: voiceId,
@@ -177,7 +198,7 @@ export function GenerationScreen({ navigate, params }: Props) {
         }
 
         // Stage: Video
-        if (requestedOutputs.some(o => ["video", "clips", "documentary_video", "story"].includes(o))) {
+        if (requestedOutputs.some(o => ["video", "clips", "documentary_video", "documentary", "story"].includes(o))) {
           const vIdx = stages.findIndex(s => s.id === "video");
           if (vIdx >= 0) setActiveStageIndex(vIdx);
           updateStageStatus("video", "running");
@@ -190,8 +211,8 @@ export function GenerationScreen({ navigate, params }: Props) {
             if (generatedStoryId) {
               await api.generateVideo(projectId, {
                 story_id: generatedStoryId,
-                template_type: params?.style || "documentary",
-                aspect_ratios: ["16:9"],
+                template_type: "project_showcase",
+                aspect_ratios: ["16_9"],
                 resolution: "1080p",
                 background: true,
               });

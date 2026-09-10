@@ -386,6 +386,10 @@ export const api = {
     });
   },
 
+  getContentExportUrl(contentId: string, format: string = "txt"): string {
+    return `${API_BASE}/content/${contentId}/export?format=${encodeURIComponent(format)}`;
+  },
+
   generateVideo(
     projectId: string,
     options: {
@@ -394,18 +398,20 @@ export const api = {
       aspect_ratios?: string[];
       resolution?: string;
       narration_id?: string;
+      background?: boolean;
     }
   ): Promise<{ item: any; enqueued: boolean }> {
+    const ratios = (options.aspect_ratios ?? ["16_9"]).map(r => r.replace(":", "_"));
     return request("/videos/generate", {
       method: "POST",
       body: JSON.stringify({
         project_id: projectId,
         story_id: options.story_id,
-        template_type: options.template_type ?? "documentary",
-        aspect_ratios: options.aspect_ratios ?? ["16:9"],
+        template_type: options.template_type ?? "project_showcase",
+        aspect_ratios: ratios,
         resolution: options.resolution ?? "1080p",
         narration_id: options.narration_id ?? null,
-        background: false,
+        background: options.background ?? false,
       }),
     });
   },

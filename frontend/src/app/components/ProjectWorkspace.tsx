@@ -940,15 +940,40 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-3 py-6">
-                  <div style={{ fontSize: "12px", color: "#94A3B8" }}>Generate podcast content to enable playback</div>
-                  <button
-                    onClick={() => handleGenerateContent("podcast")}
-                    disabled={generatingContent}
-                    className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-50"
-                    style={{ background: "#15803D" }}
-                  >
-                    {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Podcast"}
-                  </button>
+                  <div style={{ fontSize: "12px", color: "#94A3B8" }}>
+                    {generatedContent.some(c => c.content_type === "podcast")
+                      ? "Podcast script ready. Click below to synthesize narrator voice audio."
+                      : "Generate podcast content to enable audio playback"}
+                  </div>
+                  {generatedContent.some(c => c.content_type === "podcast") ? (
+                    <button
+                      onClick={async () => {
+                        const pod = generatedContent.find(c => c.content_type === "podcast");
+                        if (pod) {
+                          setNarrateItem(pod);
+                          setSynthesizeMsg("");
+                          try {
+                            const res = await api.listVoices();
+                            setVoices(res.items || []);
+                            if (res.items && res.items.length > 0) setSelectedVoiceId(res.items[0].id);
+                          } catch {}
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 hover:opacity-90 transition-all shadow-sm"
+                      style={{ background: "#15803D" }}
+                    >
+                      <Mic size={14} /> 🎙️ Synthesize Podcast Audio
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleGenerateContent("podcast")}
+                      disabled={generatingContent}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-50"
+                      style={{ background: "#15803D" }}
+                    >
+                      {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Podcast"}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1049,8 +1074,8 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                         if (!storyId) throw new Error("Could not create story script for video.");
                         await api.generateVideo(projectId, {
                           story_id: storyId,
-                          template_type: "documentary",
-                          aspect_ratios: ["16:9"],
+                          template_type: "project_showcase",
+                          aspect_ratios: ["16_9"],
                           resolution: "1080p",
                         });
                         await loadAll();

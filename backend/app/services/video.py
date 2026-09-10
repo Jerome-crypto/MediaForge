@@ -52,15 +52,35 @@ class VideoProjectService:
         if project is None:
             raise NotFoundError("project not found")
 
+        template_type = self._normalize_template(payload.template_type)
+        aspect_ratios = self._normalize_aspect_ratios(payload.aspect_ratios)
+        resolution = self._normalize_resolution(payload.resolution)
+
         story = None
         if payload.story_id:
             story = await self._stories.get_by_id_for_owner(payload.story_id, owner_id)
+            if story is None:
+                # Bridge: check if payload.story_id points to a generated_content row
+                from app.repositories.generated_content import GeneratedContentRepository
+                content_repo = GeneratedContentRepository(self._videos._session)
+                content = await content_repo.get_by_id_for_owner(payload.story_id, owner_id)
+                if content:
+                    story = await self._adapt_content_to_story(content, project)
+
         if story is None:
             existing_stories = await self._stories.list_for_project(payload.project_id, owner_id)
             if existing_stories:
                 story = existing_stories[0]
             else:
-                raise ValidationError("No story found for this project. Please generate a story before generating video.")
+                from app.repositories.generated_content import GeneratedContentRepository
+                content_repo = GeneratedContentRepository(self._videos._session)
+                proj_contents = await content_repo.list_for_project(payload.project_id, owner_id)
+                story_content = next((c for c in proj_contents if c.content_type in ("story", "transcript", "documentary", "blog")), None)
+                if story_content:
+                    story = await self._adapt_content_to_story(story_content, project)
+                else:
+                    story = await self._create_default_project_story(project)
+
         if story.status != StoryStatus.COMPLETED.value:
             story.status = StoryStatus.COMPLETED.value
             await self._stories._session.flush()
@@ -69,9 +89,9 @@ class VideoProjectService:
         if payload.narration_id:
             narration = await self._narrations.get_by_id_for_owner(payload.narration_id, owner_id)
 
-        self._validate_template(payload.template_type)
-        self._validate_aspect_ratios(payload.aspect_ratios)
-        self._validate_resolution(payload.resolution)
+        self._validate_template(template_type)
+        self._validate_aspect_ratios(aspect_ratios)
+        self._validate_resolution(resolution)
 
         brand = payload.brand.model_dump(exclude_none=True) if payload.brand else None
 
@@ -80,11 +100,11 @@ class VideoProjectService:
 
             pending = await self._videos.create_pending(
                 project_id=payload.project_id,
-                story_id=payload.story_id,
+                story_id=story.id,
                 narration_id=payload.narration_id,
-                template_type=payload.template_type,
-                aspect_ratios=payload.aspect_ratios,
-                resolution=payload.resolution,
+                template_type=template_type,
+                aspect_ratios=aspect_ratios,
+                resolution=resolution,
                 brand=brand,
             )
             enqueue_story_video_generation(str(pending.id))
@@ -93,11 +113,11 @@ class VideoProjectService:
         assets = await self._assets.list_for_project(payload.project_id, owner_id)
         pending = await self._videos.create_pending(
             project_id=payload.project_id,
-            story_id=payload.story_id,
+            story_id=story.id,
             narration_id=payload.narration_id,
-            template_type=payload.template_type,
-            aspect_ratios=payload.aspect_ratios,
-            resolution=payload.resolution,
+            template_type=template_type,
+            aspect_ratios=aspect_ratios,
+            resolution=resolution,
             brand=brand,
         )
         pending.status = "processing"
@@ -106,9 +126,9 @@ class VideoProjectService:
             video_project_id=pending.id,
             story=story,
             assets=assets,
-            template_type=payload.template_type,
-            aspect_ratios=payload.aspect_ratios,
-            resolution=payload.resolution,
+            template_type=template_type,
+            aspect_ratios=aspect_ratios,
+            resolution=resolution,
             narration=narration,
             brand=brand,
         )
@@ -177,6 +197,119 @@ class VideoProjectService:
         if record is None:
             raise NotFoundError("video project not found")
         await self._videos.delete(record)
+
+    @classmethod
+    def _normalize_template(cls, template_type: str) -> str:
+        allowed = {item.value for item in VideoTemplateType}
+        if template_type in allowed:
+            return template_type
+        aliases = {
+            "documentary": VideoTemplateType.PROJECT_SHOWCASE.value,
+            "story": VideoTemplateType.COMMUNITY_STORY.value,
+            "social": VideoTemplateType.BUSINESS_STORY.value,
+            "marketing": VideoTemplateType.BUSINESS_STORY.value,
+            "education": VideoTemplateType.SCHOOL_EVENT.value,
+            "news": VideoTemplateType.PROJECT_SHOWCASE.value,
+            "highlights": VideoTemplateType.SCHOOL_EVENT.value,
+            "professional": VideoTemplateType.PROJECT_SHOWCASE.value,
+            "inspirational": VideoTemplateType.NGO_IMPACT_STORY.value,
+            "community": VideoTemplateType.COMMUNITY_STORY.value,
+        }
+        return aliases.get(template_type.lower() if template_type else "", VideoTemplateType.PROJECT_SHOWCASE.value)
+
+    @classmethod
+    def _normalize_aspect_ratios(cls, aspect_ratios: list[str]) -> list[str]:
+        allowed = {item.value for item in VideoAspectRatio}
+        normalized = []
+        for r in aspect_ratios or ["16_9"]:
+            clean = str(r).replace(":", "_").strip()
+            if clean in allowed:
+                normalized.append(clean)
+            elif clean in ("16_9", "16:9"):
+                normalized.append(VideoAspectRatio.LANDSCAPE_16_9.value)
+            elif clean in ("9_16", "9:16"):
+                normalized.append(VideoAspectRatio.PORTRAIT_9_16.value)
+            elif clean in ("1_1", "1:1"):
+                normalized.append(VideoAspectRatio.SQUARE_1_1.value)
+        return normalized or [VideoAspectRatio.LANDSCAPE_16_9.value]
+
+    @classmethod
+    def _normalize_resolution(cls, resolution: str) -> str:
+        allowed = {item.value for item in VideoResolution}
+        if resolution in allowed:
+            return resolution
+        return VideoResolution.FULL_HD_1080P.value
+
+    async def _adapt_content_to_story(self, content, project) -> Story:
+        from app.ai.storytelling.schemas import StoryGenerationResult, StoryVersionResult
+        text = ""
+        if content.versions:
+            text = content.versions[0].content
+        p_title = project.title or "Project Story"
+        p_desc = project.description or "A compelling story narrative."
+
+        gen_result = StoryGenerationResult(
+            story_type="impact_story",
+            audience="general",
+            framework_type="challenge_action_impact",
+            arc_beginning=f"Opening: The journey of {p_title}.",
+            arc_conflict=f"Challenge: {p_desc[:200]}",
+            arc_challenge=f"Key obstacles and community context in {p_title}.",
+            arc_action=f"Actions taken to realize {p_title}.",
+            arc_result=f"Impact and outcomes achieved through {p_title}.",
+            arc_future_direction=f"Continuing progress and future horizons for {p_title}.",
+            versions=[
+                StoryVersionResult(
+                    version="full",
+                    title=f"{p_title} Story",
+                    content=text or f"# {p_title}\n\n{p_desc}",
+                    metadata={"source": "generated_content", "content_id": str(content.id)},
+                )
+            ],
+            quotes=[],
+        )
+        record = await self._stories.create_pending(
+            project_id=project.id,
+            knowledge_record_id=content.knowledge_record_id,
+            story_type="impact_story",
+            audience="general",
+            framework_type="challenge_action_impact",
+        )
+        return await self._stories.save_generation(record, gen_result)
+
+    async def _create_default_project_story(self, project) -> Story:
+        from app.ai.storytelling.schemas import StoryGenerationResult, StoryVersionResult
+        p_title = project.title or "Project Story"
+        p_desc = project.description or "A compelling story narrative."
+
+        gen_result = StoryGenerationResult(
+            story_type="project_showcase",
+            audience="general",
+            framework_type="challenge_action_impact",
+            arc_beginning=f"Opening: Introducing {p_title}.",
+            arc_conflict=f"The mission behind {p_title}.",
+            arc_challenge=f"Key challenges in {p_title}.",
+            arc_action=f"Solutions developed for {p_title}.",
+            arc_result=f"The results and community impact of {p_title}.",
+            arc_future_direction=f"The next phase of {p_title}.",
+            versions=[
+                StoryVersionResult(
+                    version="full",
+                    title=f"{p_title} Story",
+                    content=f"# {p_title}\n\n{p_desc}",
+                    metadata={"source": "project_fallback"},
+                )
+            ],
+            quotes=[],
+        )
+        record = await self._stories.create_pending(
+            project_id=project.id,
+            knowledge_record_id=None,
+            story_type="project_showcase",
+            audience="general",
+            framework_type="challenge_action_impact",
+        )
+        return await self._stories.save_generation(record, gen_result)
 
     @staticmethod
     def _validate_template(template_type: str) -> None:

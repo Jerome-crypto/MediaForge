@@ -260,7 +260,8 @@ def reload_settings() -> Settings:
     Use this before any AI generation call so that keys saved via the
     settings UI (written to ai_settings.json) are always picked up.
     """
-    get_settings.cache_clear()
+    if hasattr(get_settings, "cache_clear"):
+        get_settings.cache_clear()
     return get_settings()
 
 

@@ -56,14 +56,14 @@ export function CreateProjectWizard({ navigate, params }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState(1);
-  const [selectedType, setSelectedType] = useState(template?.suggested_content_type || "");
+  const [selectedType, setSelectedType] = useState(template?.suggested_content_type || template?.category || "");
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [projectName, setProjectName] = useState(template ? template.title : "");
   const [description, setDescription] = useState(template ? template.description : "");
   const [goal, setGoal] = useState(template?.default_prompt || "");
   const [audience, setAudience] = useState("");
-  const [selectedStyle, setSelectedStyle] = useState(template?.suggested_style || "");
-  const [selectedVoice, setSelectedVoice] = useState("");
+  const [selectedStyle, setSelectedStyle] = useState(template?.suggested_style || "professional");
+  const [selectedVoice, setSelectedVoice] = useState(template?.suggested_voice || "narrator");
   const [selectedOutputs, setSelectedOutputs] = useState<string[]>(["podcast", "social"]);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -79,7 +79,11 @@ export function CreateProjectWizard({ navigate, params }: Props) {
     if (step === 5 && voiceList.length === 0) {
       setVoicesLoading(true);
       api.listVoices().then(res => {
-        setVoiceList(res.items || []);
+        const voices = res.items || [];
+        setVoiceList(voices);
+        if (voices.length > 0 && (!selectedVoice || selectedVoice === "narrator")) {
+          setSelectedVoice(voices[0].id);
+        }
       }).catch(() => {
         setVoiceList([]);
       }).finally(() => setVoicesLoading(false));
@@ -134,9 +138,9 @@ export function CreateProjectWizard({ navigate, params }: Props) {
   const canContinue = () => {
     if (step === 1) return selectedType !== "";
     if (step === 2) return true; // Uploading files is optional
-    if (step === 3) return projectName !== "";
+    if (step === 3) return projectName.trim() !== "";
     if (step === 4) return selectedStyle !== "";
-    if (step === 5) return selectedVoice !== "";
+    if (step === 5) return selectedVoice !== "" || voiceList.length > 0 || voiceTones.length > 0;
     if (step === 6) return selectedOutputs.length > 0;
     return true;
   };

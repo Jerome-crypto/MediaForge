@@ -56,7 +56,7 @@ class StoryRepository:
         self,
         *,
         project_id: uuid.UUID,
-        knowledge_record_id: uuid.UUID,
+        knowledge_record_id: uuid.UUID | None = None,
         story_type: str,
         audience: str,
         framework_type: str,

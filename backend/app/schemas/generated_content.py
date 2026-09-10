@@ -37,10 +37,13 @@ class GeneratedContentListResponse(SchemaBase):
 
 
 class GenerateContentRequest(SchemaBase):
-    knowledge_record_id: uuid.UUID
-    content_types: list[str] = Field(min_length=1)
+    project_id: uuid.UUID | None = None
+    knowledge_record_id: uuid.UUID | None = None
+    content_types: list[str] = Field(default_factory=lambda: ["social"])
+    content_type: str | None = None
+    prompt: str | None = None
     tone: str = "professional"
-    background: bool = True
+    background: bool = False
 
 
 class RegenerateContentRequest(SchemaBase):
