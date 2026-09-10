@@ -27,8 +27,6 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    env_file:
-      - .env
     expose:
       - "5000"
     ports:
@@ -77,8 +75,6 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    env_file:
-      - .env
     command: ["dramatiq", "app.workers.broker", "-p", "2", "-t", "2"]
     environment:
       APP_ENV: production
@@ -119,13 +115,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-mediaforge}
+      POSTGRES_USER: ${POSTGRES_USER:-mediaforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mediaforge}
     volumes:
       - mediaforge_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mediaforge} -d $${POSTGRES_DB:-mediaforge}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -148,8 +144,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
     volumes:
       - mediaforge_minio_data:/data
     healthcheck:
@@ -164,8 +160,8 @@ services:
       minio:
         condition: service_healthy
     environment:
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
     entrypoint: >
       /bin/sh -c "
       for i in 1 2 3 4 5; do
