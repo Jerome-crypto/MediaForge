@@ -44,6 +44,9 @@ def extract_generated_content_text(content: GeneratedContent, *, prefer: str = "
     return ranked[0].content.strip()
 
 
+# Engines that synthesize text literally — never inject natural-language prefixes
+_TTS_ENGINES = {"edge_tts", "kokoro", "piper", "cloning", "elevenlabs", "chatterbox"}
+
 STYLE_PREFIXES = {
     "normal": "",
     "formal": "Deliver in a formal, polished tone. ",
@@ -54,11 +57,17 @@ STYLE_PREFIXES = {
 }
 
 
-def apply_narration_style(text: str, style: str) -> str:
+def apply_narration_style(text: str, style: str, *, engine: str = "edge_tts") -> str:
+    """Apply a narration style to text.
+
+    TTS synthesis engines read every character literally, so injecting
+    a natural-language prompt prefix would be spoken aloud verbatim.
+    Style prefixes are only meaningful for future LLM-pipeline usages.
+    """
+    if engine in _TTS_ENGINES:
+        return text  # TTS reads everything — no prefix injection
     prefix = STYLE_PREFIXES.get(style, "")
-    if not prefix:
-        return text
-    return prefix + text
+    return prefix + text if prefix else text
 
 
 PREVIEW_SAMPLE_TEXT = (

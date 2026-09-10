@@ -136,6 +136,7 @@ class VoiceRepository:
         gender: str = "Male",
         description: str = "Custom voice profile",
         engine: str = "piper",
+        engine_voice_id: str | None = None,
         sample_path: str | None = None,
     ) -> Voice:
         await self._ensure_seed_async()
@@ -145,7 +146,7 @@ class VoiceRepository:
             gender=gender.lower(),
             description=description,
             engine=engine,
-            engine_voice_id=f"custom_{uuid.uuid4().hex[:8]}",
+            engine_voice_id=engine_voice_id or f"custom_{uuid.uuid4().hex[:8]}",
             profile_type="custom_voice",
             sample_path=sample_path,
             status=VoiceStatus.ACTIVE.value,

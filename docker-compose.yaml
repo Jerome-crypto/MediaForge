@@ -56,6 +56,8 @@ services:
       VOICEBOX_BASE_URL: ${VOICEBOX_BASE_URL:-${MEDIAFORGE_VOICEBOX_BASE_URL:-}}
       KOKORO_BASE_URL: ${KOKORO_BASE_URL:-${MEDIAFORGE_KOKORO_BASE_URL:-}}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-${MEDIAFORGE_ELEVENLABS_API_KEY:-}}
+      CHATTERBOX_BASE_URL: ${CHATTERBOX_BASE_URL:-http://chatterbox:8004}
+      CHATTERBOX_API_KEY: ${CHATTERBOX_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +103,8 @@ services:
       VOICEBOX_BASE_URL: ${VOICEBOX_BASE_URL:-${MEDIAFORGE_VOICEBOX_BASE_URL:-}}
       KOKORO_BASE_URL: ${KOKORO_BASE_URL:-${MEDIAFORGE_KOKORO_BASE_URL:-}}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-${MEDIAFORGE_ELEVENLABS_API_KEY:-}}
+      CHATTERBOX_BASE_URL: ${CHATTERBOX_BASE_URL:-http://chatterbox:8004}
+      CHATTERBOX_API_KEY: ${CHATTERBOX_API_KEY:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -177,7 +181,35 @@ services:
       "
     restart: "no"
 
+  # ---------------------------------------------------------------------------
+  # Chatterbox — open-source zero-shot voice cloning (MIT licensed)
+  # Usage: docker compose --profile cloning up -d
+  # Requires ~4-8 GB RAM. Add 'DEVICE=cuda' for GPU acceleration.
+  # ---------------------------------------------------------------------------
+  chatterbox:
+    image: ghcr.io/devnen/chatterbox-tts-server:latest
+    container_name: mediaforge_chatterbox
+    profiles:
+      - cloning
+    ports:
+      - "8004:8004"
+    volumes:
+      - chatterbox_voices:/app/voices
+      - chatterbox_models:/root/.cache/chatterbox
+    environment:
+      DEVICE: ${CHATTERBOX_DEVICE:-cpu}
+      MODEL: ${CHATTERBOX_MODEL:-chatterbox-turbo}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
 volumes:
   mediaforge_postgres_data:
   mediaforge_redis_data:
   mediaforge_minio_data:
+  chatterbox_voices:
+  chatterbox_models:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 
 from app.api.deps import get_current_user, get_narration_service
 from app.models.user import User
@@ -18,6 +18,8 @@ from app.services.narration import NarrationService
 
 router = APIRouter(prefix="/voices", tags=["voices"])
 
+_MAX_UPLOAD_MB = 25
+
 
 @router.get("", response_model=VoiceListResponse)
 async def list_voices(
@@ -25,6 +27,27 @@ async def list_voices(
     service: Annotated[NarrationService, Depends(get_narration_service)],
 ) -> VoiceListResponse:
     return await service.list_voices()
+
+
+@router.get("/capabilities")
+async def get_voice_capabilities(
+    _current_user: Annotated[User, Depends(get_current_user)],
+) -> dict:
+    """Return which cloning engines are available on this deployment."""
+    from app.ai.voice.providers.chatterbox import ChatterboxProvider
+    from app.core.config import get_settings
+    settings = get_settings()
+    chatterbox_ok = ChatterboxProvider.is_available()
+    elevenlabs_ok = bool(settings.elevenlabs_api_key)
+    return {
+        "cloning_available": chatterbox_ok or elevenlabs_ok,
+        "cloning_provider": (
+            "chatterbox" if chatterbox_ok
+            else "elevenlabs" if elevenlabs_ok
+            else None
+        ),
+        "cloning_is_free": chatterbox_ok,
+    }
 
 
 @router.post("/custom", response_model=VoiceResponse, status_code=status.HTTP_201_CREATED)
@@ -49,10 +72,32 @@ async def clone_voice(
     language: Annotated[str, Form()] = "English",
     gender: Annotated[str, Form()] = "Male",
     description: Annotated[str, Form()] = "Cloned custom voice sample",
-    _current_user: Annotated[User, Depends(get_current_user)] = None,
-    service: Annotated[NarrationService, Depends(get_narration_service)] = None,
+    # NOTE: No default values — FastAPI enforces these dependencies strictly.
+    _current_user: Annotated[User, Depends(get_current_user)] = ...,  # type: ignore[assignment]
+    service: Annotated[NarrationService, Depends(get_narration_service)] = ...,  # type: ignore[assignment]
 ) -> VoiceResponse:
     content = await file.read()
+
+    # Validate file size
+    if len(content) > _MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Voice sample exceeds the {_MAX_UPLOAD_MB}MB limit.",
+        )
+
+    # Validate MIME type (browsers may lie, but this catches obvious mistakes)
+    allowed_types = {
+        "audio/wav", "audio/x-wav", "audio/wave",
+        "audio/mpeg", "audio/mp3",
+        "audio/mp4", "audio/x-m4a",
+        "audio/webm", "audio/ogg",
+    }
+    if file.content_type and file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported audio format: {file.content_type}. Accepted: wav, mp3, m4a, webm, ogg.",
+        )
+
     filename = file.filename or "sample.wav"
     return await service.clone_voice(
         name=name,
@@ -89,4 +134,3 @@ async def stream_voice_audio_preview(
 ) -> Response:
     audio_bytes, media_type = await service.get_voice_preview_audio(voice_id)
     return Response(content=audio_bytes, media_type=media_type)
-

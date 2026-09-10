@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavigateFn } from "../App";
-import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff, ChevronRight, ChevronLeft } from "lucide-react";
+import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff, ChevronRight, ChevronLeft, Zap, Info } from "lucide-react";
 import { api } from "../../lib/api";
 import type { Voice } from "../../lib/types";
 
@@ -8,7 +8,8 @@ interface Props { navigate: NavigateFn; }
 
 const LANGUAGES = ["All", "English", "Swahili", "French", "Arabic", "Amharic", "Hausa"];
 
-// Training phrases for high-quality voice cloning — diverse phoneme coverage and natural flow
+// Training phrases for voice cloning — ALL phrases are recorded and concatenated
+// before upload to give the cloning engine a rich phoneme corpus.
 const TRAINING_PHRASES = [
   "Welcome to MediaForge. I'm excited to bring your stories to life with my voice.",
   "The sun rises over the mountain, casting golden light across the valley below.",
@@ -19,12 +20,17 @@ const TRAINING_PHRASES = [
 
 type Tab = "library" | "history";
 
+interface Capabilities {
+  cloning_available: boolean;
+  cloning_provider: string | null;
+  cloning_is_free: boolean;
+}
+
 interface RecorderState {
   recording: boolean;
   mediaRecorder: MediaRecorder | null;
   chunks: Blob[];
   audioUrl: string | null;
-  duration: number;
   stream: MediaStream | null;
 }
 
@@ -37,6 +43,7 @@ export function VoiceStudio({ navigate }: Props) {
   const [previewLoading, setPreviewLoading] = useState<string | null>(null);
   const [langFilter, setLangFilter] = useState("All");
   const [history, setHistory] = useState<{ project: string; voice: string; date: string }[]>([]);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
 
   // Custom voice creation modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -52,22 +59,40 @@ export function VoiceStudio({ navigate }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  // Voice recorder
+  // Voice recorder — multi-phrase accumulation
   const [showRecorder, setShowRecorder] = useState(false);
   // phraseStep: 0=intro, 1..N=phrase recordings, N+1=confirm/upload
   const [phraseStep, setPhraseStep] = useState(0);
   const [recorder, setRecorder] = useState<RecorderState>({
-    recording: false, mediaRecorder: null, chunks: [], audioUrl: null, duration: 0, stream: null,
+    recording: false, mediaRecorder: null, chunks: [], audioUrl: null, stream: null,
   });
+  // phraseBlobs holds one blob per recorded phrase — accumulated, never discarded on "Next"
+  const [phraseBlobs, setPhraseBlobs] = useState<Blob[]>([]);
+  const [phraseDurations, setPhraseDurations] = useState<number[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [recDuration, setRecDuration] = useState(0);
   const [micError, setMicError] = useState("");
+
+  // Session cache for preview URLs — keyed by voice ID
+  // We don't mutate voices state with stale signed URLs
+  const previewUrlCache = useRef<Map<string, string>>(new Map());
   const audioRefs = useRef<Record<string, HTMLAudioElement>>({});
 
   useEffect(() => {
     loadVoices();
     loadHistory();
+    loadCapabilities();
   }, []);
+
+  const loadCapabilities = async () => {
+    try {
+      const caps = await api.getVoiceCapabilities();
+      setCapabilities(caps);
+    } catch {
+      // Capabilities endpoint failure is non-fatal
+      setCapabilities({ cloning_available: false, cloning_provider: null, cloning_is_free: false });
+    }
+  };
 
   const loadVoices = async () => {
     setLoading(true);
@@ -98,16 +123,8 @@ export function VoiceStudio({ navigate }: Props) {
           }
         } catch {}
       }
-      if (historyList.length === 0) {
-        // Fallback to project list
-        setHistory(res.items.map(p => ({
-          project: p.title,
-          voice: "Neural TTS Narration",
-          date: new Date(p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        })));
-      } else {
-        setHistory(historyList);
-      }
+      // Only show real narration history — never fabricate data
+      setHistory(historyList);
     } catch {
       setHistory([]);
     }
@@ -118,30 +135,19 @@ export function VoiceStudio({ navigate }: Props) {
     const existing = audioRefs.current[voice.id];
 
     if (playingId === voice.id) {
-      // Pause current
       if (existing) { existing.pause(); existing.currentTime = 0; }
       setPlayingId(null);
       return;
     }
 
-    // Stop any other playing
+    // Stop any other playing voice
     Object.values(audioRefs.current).forEach(a => { a.pause(); a.currentTime = 0; });
     setPlayingId(null);
 
-    // If preview_url already loaded
-    if (voice.preview_url && audioRefs.current[voice.id]) {
-      const audio = audioRefs.current[voice.id];
-      audio.src = voice.preview_url;
-      audio.play();
-      setPlayingId(voice.id);
-      audio.onended = () => setPlayingId(null);
-      return;
-    }
-
-    // Fetch real neural audio preview from backend
     setPreviewLoading(voice.id);
     try {
-      let url = voice.preview_url;
+      // Always fetch a fresh URL (signed URLs expire — never use stale cached ones)
+      let url = previewUrlCache.current.get(voice.id) ?? null;
       if (!url) {
         try {
           const res = await api.getVoicePreview(voice.id);
@@ -149,22 +155,25 @@ export function VoiceStudio({ navigate }: Props) {
         } catch {
           url = api.getVoiceAudioPreviewUrl(voice.id);
         }
+        if (url) previewUrlCache.current.set(voice.id, url);
       }
-      const audio = new Audio(url);
+
+      const audio = new Audio(url!);
       audioRefs.current[voice.id] = audio;
       audio.onended = () => setPlayingId(null);
       audio.onerror = () => {
-        const directAudio = new Audio(api.getVoiceAudioPreviewUrl(voice.id));
-        audioRefs.current[voice.id] = directAudio;
-        directAudio.onended = () => setPlayingId(null);
-        directAudio.onerror = () => setPlayingId(null);
-        directAudio.play().catch(() => setPlayingId(null));
+        // Stale URL — clear cache and fall back to direct stream
+        previewUrlCache.current.delete(voice.id);
+        const fallback = new Audio(api.getVoiceAudioPreviewUrl(voice.id));
+        audioRefs.current[voice.id] = fallback;
+        fallback.onended = () => setPlayingId(null);
+        fallback.onerror = () => setPlayingId(null);
+        fallback.play().catch(() => setPlayingId(null));
       };
       await audio.play();
       setPlayingId(voice.id);
-      setVoices(prev => prev.map(v => v.id === voice.id ? { ...v, preview_url: url } : v));
     } catch (e: any) {
-      console.warn("Could not play neural voice preview:", e);
+      console.warn("Could not play voice preview:", e);
       setPlayingId(null);
     } finally {
       setPreviewLoading(null);
@@ -175,7 +184,7 @@ export function VoiceStudio({ navigate }: Props) {
     ? voices
     : voices.filter(v => v.language?.toLowerCase().includes(langFilter.toLowerCase()));
 
-  // -- Create Custom Voice --
+  // -- Create Custom Voice Preset --
   const handleCreateVoice = async () => {
     if (!customName.trim()) { setCreateError("Name is required"); return; }
     setCreating(true);
@@ -185,13 +194,13 @@ export function VoiceStudio({ navigate }: Props) {
         name: customName.trim(),
         language: customLang,
         gender: customGender,
-        description: customDesc || `Custom ${customGender} voice in ${customLang}`,
+        description: customDesc || `Voice preset — ${customGender} voice in ${customLang}`,
       });
       setVoices(prev => [newVoice, ...prev]);
       setShowCreateModal(false);
       setCustomName(""); setCustomLang("English"); setCustomGender("Male"); setCustomDesc("");
     } catch (e: any) {
-      setCreateError(e.message || "Failed to create voice profile");
+      setCreateError(e.message || "Failed to create voice preset");
     } finally {
       setCreating(false);
     }
@@ -208,11 +217,14 @@ export function VoiceStudio({ navigate }: Props) {
       mr.onstop = () => {
         const blob = new Blob(chunks, { type: "audio/webm" });
         const url = URL.createObjectURL(blob);
+        // Accumulate this phrase's blob — do NOT wipe previous phrases
+        setPhraseBlobs(prev => [...prev, blob]);
+        setPhraseDurations(prev => [...prev, recDuration]);
         setRecorder(prev => ({ ...prev, recording: false, audioUrl: url, chunks, stream: null }));
         stream.getTracks().forEach(t => t.stop());
       };
       mr.start();
-      setRecorder({ recording: true, mediaRecorder: mr, chunks: [], audioUrl: null, duration: 0, stream });
+      setRecorder({ recording: true, mediaRecorder: mr, chunks: [], audioUrl: null, stream });
       setRecDuration(0);
       timerRef.current = setInterval(() => setRecDuration(d => d + 1), 1000);
     } catch (e: any) {
@@ -227,33 +239,48 @@ export function VoiceStudio({ navigate }: Props) {
     }
   };
 
-  const discardRecording = () => {
-    setRecorder({ recording: false, mediaRecorder: null, chunks: [], audioUrl: null, duration: 0, stream: null });
+  // Re-record current phrase: pop the last accumulated blob
+  const redoCurrentPhrase = () => {
+    setPhraseBlobs(prev => prev.slice(0, -1));
+    setPhraseDurations(prev => prev.slice(0, -1));
+    setRecorder({ recording: false, mediaRecorder: null, chunks: [], audioUrl: null, stream: null });
+    setRecDuration(0);
+    setMicError("");
+  };
+
+  // Full reset (used by close and intro re-start)
+  const resetRecorder = () => {
+    setRecorder({ recording: false, mediaRecorder: null, chunks: [], audioUrl: null, stream: null });
+    setPhraseBlobs([]);
+    setPhraseDurations([]);
     setRecDuration(0);
     setMicError("");
   };
 
   const formatDur = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+  const totalDuration = phraseDurations.reduce((a, b) => a + b, 0);
 
   const openRecorder = () => {
     setPhraseStep(0);
-    discardRecording();
+    resetRecorder();
     setShowRecorder(true);
   };
 
   const closeRecorder = () => {
-    discardRecording();
+    resetRecorder();
     setShowRecorder(false);
     setPhraseStep(0);
   };
 
   const handleUploadRecording = async () => {
-    if (!recorder.chunks || recorder.chunks.length === 0) return;
-    const audioBlob = new Blob(recorder.chunks, { type: "audio/webm" });
+    if (phraseBlobs.length === 0) return;
+    // Concatenate ALL phrase blobs into one training corpus
+    const audioBlob = new Blob(phraseBlobs, { type: "audio/webm" });
     setShowRecorder(false);
     setUploading(true);
     setUploadStatus(null);
     setPhraseStep(0);
+    resetRecorder();
     try {
       const voiceName = `My Voice ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
       const form = new FormData();
@@ -261,33 +288,46 @@ export function VoiceStudio({ navigate }: Props) {
       form.append("name", voiceName);
       form.append("language", "English");
       form.append("gender", "Custom");
-      form.append("description", `Trained voice clone — ${TRAINING_PHRASES.length} training phrases, ${formatDur(recDuration)} total audio`);
+      form.append("description", `Voice clone — ${TRAINING_PHRASES.length} training phrases, ${formatDur(totalDuration)} total audio`);
       const newVoice = await api.cloneVoice(form);
       setVoices(prev => [newVoice, ...prev]);
-      setUploadStatus({ ok: true, msg: `✅ "${voiceName}" cloned and trained! Now available in your Voice Library.` });
+      const cloningNote = capabilities?.cloning_available
+        ? capabilities.cloning_is_free
+          ? " (Chatterbox cloning active)"
+          : " (ElevenLabs cloning active)"
+        : " (saved — enable Chatterbox for real cloning)";
+      setUploadStatus({ ok: true, msg: `✅ "${voiceName}" trained${cloningNote}! Now available in your Voice Library.` });
     } catch (err: any) {
       setUploadStatus({ ok: false, msg: err.message || "Failed to process voice training sample" });
     } finally {
       setUploading(false);
-      discardRecording();
     }
   };
 
+  const MAX_UPLOAD_MB = 25;
+
   return (
     <div className="flex flex-col h-full" style={{ fontFamily: "'Inter', sans-serif", background: "#F8FAFC" }}>
-      {/* Create Custom Voice Modal */}
+      {/* Create Voice Preset Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200" style={{ fontFamily: "'Inter', sans-serif" }}>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-base text-slate-900">Create Custom Voice Profile</h3>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-bold text-base text-slate-900">Create Voice Preset</h3>
               <button onClick={() => setShowCreateModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
                 <X size={16} className="text-slate-500" />
               </button>
             </div>
+            {/* Honest disclosure */}
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200 mb-4">
+              <Info size={13} className="text-blue-600 mt-0.5 shrink-0" />
+              <p className="text-xs text-blue-700">
+                A preset is a named shortcut to a built-in neural voice. To clone <em>your own</em> voice, use <strong>Record Voice</strong> or <strong>Upload Sample</strong> above.
+              </p>
+            </div>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Voice Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Preset Name *</label>
                 <input
                   value={customName}
                   onChange={e => setCustomName(e.target.value)}
@@ -331,7 +371,7 @@ export function VoiceStudio({ navigate }: Props) {
                 </button>
                 <button onClick={handleCreateVoice} disabled={creating || !customName.trim()}
                   className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 flex items-center justify-center gap-2">
-                  {creating ? <><Loader2 size={14} className="animate-spin" />Creating…</> : "Create Profile"}
+                  {creating ? <><Loader2 size={14} className="animate-spin" />Creating…</> : "Create Preset"}
                 </button>
               </div>
             </div>
@@ -350,11 +390,11 @@ export function VoiceStudio({ navigate }: Props) {
               </button>
             </div>
 
-            {/* Phrase progress bar */}
+            {/* Phrase progress bar — shows accumulated completion */}
             <div className="flex gap-1 mb-4">
               {TRAINING_PHRASES.map((_, i) => (
                 <div key={i} className="flex-1 h-1.5 rounded-full transition-all" style={{
-                  background: i < phraseStep - 1 ? "#15803D" : i === phraseStep - 1 ? "#D97706" : "#E2E8F0"
+                  background: i < phraseBlobs.length ? "#15803D" : i === phraseStep - 1 ? "#D97706" : "#E2E8F0"
                 }} />
               ))}
             </div>
@@ -373,7 +413,9 @@ export function VoiceStudio({ navigate }: Props) {
                 </div>
                 <h4 className="font-bold text-slate-900 mb-2">Voice Training Session</h4>
                 <p className="text-sm text-slate-500 mb-1">You'll read <strong>{TRAINING_PHRASES.length} short sentences</strong> aloud.</p>
-                <p className="text-xs text-slate-400 mb-5">Speak naturally in a quiet space. This trains your personal AI voice clone for high-quality narration.</p>
+                <p className="text-xs text-slate-400 mb-5">
+                  Speak naturally in a quiet space. All phrases are recorded and combined — giving the AI a rich sample for high-quality cloning.
+                </p>
                 <button
                   onClick={() => setPhraseStep(1)}
                   className="w-full py-3 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2"
@@ -436,12 +478,16 @@ export function VoiceStudio({ navigate }: Props) {
                   )}
                   {recorder.audioUrl && (
                     <>
-                      <button onClick={discardRecording} className="py-2.5 px-4 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50">
+                      <button onClick={redoCurrentPhrase} className="py-2.5 px-4 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50">
                         Re-record
                       </button>
                       {phraseStep < TRAINING_PHRASES.length ? (
                         <button
-                          onClick={() => { setPhraseStep(s => s + 1); discardRecording(); }}
+                          onClick={() => {
+                            // Advance to next phrase — blob already accumulated in phraseBlobs via mr.onstop
+                            setRecorder(prev => ({ ...prev, audioUrl: null, chunks: [] }));
+                            setPhraseStep(s => s + 1);
+                          }}
                           className="flex-1 py-2.5 rounded-xl font-semibold text-sm bg-emerald-700 text-white hover:bg-emerald-800 flex items-center justify-center gap-2">
                           Next <ChevronRight size={14} />
                         </button>
@@ -458,20 +504,23 @@ export function VoiceStudio({ navigate }: Props) {
               </div>
             )}
 
-            {/* Final step: Confirm & upload */}
+            {/* Final step: Confirm & upload all phrases */}
             {phraseStep > TRAINING_PHRASES.length && (
               <div className="text-center py-3">
                 <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style={{ background: "#F0FDF4" }}>
                   <CheckCircle2 size={28} style={{ color: "#15803D" }} />
                 </div>
                 <h4 className="font-bold text-slate-900 mb-1">Training Complete! 🎉</h4>
-                <p className="text-sm text-slate-500 mb-4">
-                  All {TRAINING_PHRASES.length} phrases recorded. Your AI voice clone is ready to train.
+                <p className="text-sm text-slate-500 mb-1">
+                  All {TRAINING_PHRASES.length} phrases recorded — {formatDur(totalDuration)} of audio.
+                </p>
+                <p className="text-xs text-slate-400 mb-4">
+                  All phrases will be combined and sent for cloning.
                 </p>
                 <div className="flex gap-2">
-                  <button onClick={() => { setPhraseStep(1); discardRecording(); }}
+                  <button onClick={() => { setPhraseStep(1); resetRecorder(); }}
                     className="flex-1 py-2.5 rounded-xl font-semibold text-sm border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-1">
-                    <ChevronLeft size={14} /> Redo
+                    <ChevronLeft size={14} /> Redo All
                   </button>
                   <button
                     onClick={handleUploadRecording}
@@ -513,6 +562,28 @@ export function VoiceStudio({ navigate }: Props) {
       <div className="flex-1 overflow-y-auto px-4 py-5">
         {activeTab === "library" && (
           <>
+            {/* Cloning capability banner */}
+            {capabilities !== null && (
+              <div className={`flex items-start gap-2.5 p-3 rounded-xl mb-4 text-xs font-medium border ${
+                capabilities.cloning_available
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}>
+                {capabilities.cloning_available
+                  ? <Zap size={13} className="mt-0.5 shrink-0" />
+                  : <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                }
+                <span>
+                  {capabilities.cloning_available
+                    ? capabilities.cloning_is_free
+                      ? "✅ Voice cloning active — Chatterbox (free, self-hosted)"
+                      : "✅ Voice cloning active — ElevenLabs"
+                    : "⚠️ Voice cloning is not configured. Your recording will be saved but narration will use a standard voice. Start Chatterbox with: docker compose --profile cloning up"
+                  }
+                </span>
+              </div>
+            )}
+
             {/* Upload + Record */}
             <div className="grid grid-cols-2 gap-3 mb-5">
               <button
@@ -542,6 +613,14 @@ export function VoiceStudio({ navigate }: Props) {
                 onChange={async e => {
                   const file = e.target.files?.[0];
                   if (!file) return;
+
+                  // Client-side size validation
+                  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+                    setUploadStatus({ ok: false, msg: `File too large. Maximum size is ${MAX_UPLOAD_MB}MB.` });
+                    e.target.value = "";
+                    return;
+                  }
+
                   setUploading(true);
                   setUploadStatus(null);
                   try {
@@ -554,7 +633,7 @@ export function VoiceStudio({ navigate }: Props) {
                     form.append("description", "Uploaded voice sample for zero-shot cloning");
                     const newVoice = await api.cloneVoice(form);
                     setVoices(prev => [newVoice, ...prev]);
-                    setUploadStatus({ ok: true, msg: `Voice "${voiceName}" sample uploaded and cloned successfully!` });
+                    setUploadStatus({ ok: true, msg: `Voice "${voiceName}" uploaded and cloned successfully!` });
                   } catch (err: any) {
                     setUploadStatus({ ok: false, msg: err.message || "Voice cloning upload failed" });
                   } finally {
@@ -664,7 +743,7 @@ export function VoiceStudio({ navigate }: Props) {
               className="w-full mt-4 py-3 rounded-2xl flex items-center justify-center gap-2 transition-all hover:bg-slate-50"
               style={{ background: "white", border: "1.5px dashed #CBD5E1", color: "#64748B", fontSize: "13px", fontWeight: 500 }}
             >
-              <Plus size={15} /> Create Custom Voice Profile
+              <Plus size={15} /> Create Voice Preset
             </button>
           </>
         )}

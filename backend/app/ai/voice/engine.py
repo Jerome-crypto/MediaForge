@@ -24,9 +24,16 @@ class NarrationEngine:
         narration_id: uuid.UUID,
         output_formats: list[str] | None = None,
     ) -> NarrationGenerationResult:
-        styled_text = apply_narration_style(text, narration_style)
+        styled_text = apply_narration_style(text, narration_style, engine=voice.engine)
         provider = get_voice_provider(voice.engine)
-        wav = await provider.synthesize(styled_text, voice.engine_voice_id)
+
+        # For Chatterbox-cloned voices: pass the user's audio sample as the reference
+        # so that zero-shot cloning actually uses their voice, not a generic one.
+        from app.ai.voice.providers.chatterbox import ChatterboxProvider
+        if isinstance(provider, ChatterboxProvider) and voice.sample_path:
+            wav = await self._synthesize_with_sample(provider, styled_text, voice)
+        else:
+            wav = await provider.synthesize(styled_text, voice.engine_voice_id)
 
         formats = output_formats or ["wav", "mp3"]
         assets: list[StoredAudioAsset] = []
@@ -42,6 +49,29 @@ class NarrationEngine:
 
     async def generate_preview(self, voice: Voice) -> tuple[AudioFile, StoredAudioAsset]:
         provider = get_voice_provider(voice.engine)
-        wav = await provider.synthesize(PREVIEW_SAMPLE_TEXT, voice.engine_voice_id)
+        from app.ai.voice.providers.chatterbox import ChatterboxProvider
+        if isinstance(provider, ChatterboxProvider) and voice.sample_path:
+            wav = await self._synthesize_with_sample(provider, PREVIEW_SAMPLE_TEXT, voice)
+        else:
+            wav = await provider.synthesize(PREVIEW_SAMPLE_TEXT, voice.engine_voice_id)
         stored = self._audio.store_voice_preview(voice_id=voice.id, audio=wav)
         return wav, stored
+
+    @staticmethod
+    async def _synthesize_with_sample(
+        provider: "ChatterboxProvider",
+        text: str,
+        voice: Voice,
+    ) -> AudioFile:
+        """Fetch the stored voice sample from MinIO and pass it as Chatterbox reference."""
+        import logging
+        from app.storage.minio import VOICES_BUCKET, get_object
+        try:
+            sample_bytes = get_object(VOICES_BUCKET, voice.sample_path)
+            filename = voice.sample_path.rsplit("/", 1)[-1]
+            return await provider.synthesize_with_sample(text, sample_bytes, filename)
+        except Exception as exc:
+            logging.getLogger("mediaforge.engine").warning(
+                f"Chatterbox sample fetch failed, falling back to standard synthesis: {exc}"
+            )
+            return await provider.synthesize(text, voice.engine_voice_id)

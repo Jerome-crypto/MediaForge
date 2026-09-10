@@ -76,15 +76,20 @@ class AudioGenerationService:
 
     @staticmethod
     def _to_mp3(audio: AudioFile) -> AudioFile:
+        # If already MP3, return as-is — no re-encoding, no quality loss
+        if audio.format == "mp3" or audio.content_type == "audio/mpeg":
+            return audio
+
         with tempfile.TemporaryDirectory() as tmp:
-            wav_path = Path(tmp) / "input.wav"
+            ext = audio.format or "wav"
+            in_path = Path(tmp) / f"input.{ext}"
             mp3_path = Path(tmp) / "output.mp3"
-            wav_path.write_bytes(audio.data)
+            in_path.write_bytes(audio.data)
             cmd = [
                 "ffmpeg",
                 "-y",
                 "-i",
-                str(wav_path),
+                str(in_path),
                 "-codec:a",
                 "libmp3lame",
                 "-qscale:a",

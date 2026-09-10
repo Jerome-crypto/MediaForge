@@ -465,6 +465,14 @@ export const api = {
     });
   },
 
+  getVoiceCapabilities(): Promise<{
+    cloning_available: boolean;
+    cloning_provider: string | null;
+    cloning_is_free: boolean;
+  }> {
+    return request("/voices/capabilities");
+  },
+
   listProjectPodcasts(projectId: string): Promise<{ items: any[]; total: number }> {
     return request(`/podcasts/project/${projectId}`);
   },

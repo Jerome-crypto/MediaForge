@@ -141,9 +141,12 @@ class Settings(BaseSettings):
     whisper_device: str = "auto"
     whisper_compute_type: str = "int8"
 
-    # ---- TTS / Voice Studio / Voice Cloning (Voicebox & ElevenLabs) ----
+    # ---- TTS / Voice Studio / Voice Cloning (Chatterbox, Voicebox & ElevenLabs) ----
     tts_default_engine: str = "edge_tts"
     elevenlabs_api_key: str = ""
+    # Chatterbox — MIT-licensed open-source zero-shot voice cloning (recommended)
+    chatterbox_base_url: str = ""   # e.g. http://chatterbox:8004
+    chatterbox_api_key: str = ""
     voicebox_base_url: str = ""
     voicebox_api_key: str = ""
     voicebox_binary: str = ""
@@ -190,6 +193,8 @@ class Settings(BaseSettings):
             "voicebox_base_url": ["MEDIAFORGE_VOICEBOX_BASE_URL", "VOICEBOX_BASE_URL"],
             "voicebox_api_key": ["MEDIAFORGE_VOICEBOX_API_KEY", "VOICEBOX_API_KEY"],
             "voicebox_binary": ["MEDIAFORGE_VOICEBOX_BINARY", "VOICEBOX_BINARY"],
+            "chatterbox_base_url": ["MEDIAFORGE_CHATTERBOX_BASE_URL", "CHATTERBOX_BASE_URL"],
+            "chatterbox_api_key": ["MEDIAFORGE_CHATTERBOX_API_KEY", "CHATTERBOX_API_KEY"],
             "kokoro_base_url": ["MEDIAFORGE_KOKORO_BASE_URL", "KOKORO_BASE_URL"],
             "kokoro_binary": ["MEDIAFORGE_KOKORO_BINARY", "KOKORO_BINARY"],
             "piper_binary": ["MEDIAFORGE_PIPER_BINARY", "PIPER_BINARY"],
