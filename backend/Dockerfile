@@ -10,6 +10,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ffmpeg \
     tesseract-ocr \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender1 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
@@ -31,7 +36,7 @@ USER appuser
 
 EXPOSE 5000
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=10 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=90s --retries=20 \
     CMD curl -f http://localhost:5000/health || exit 1
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
