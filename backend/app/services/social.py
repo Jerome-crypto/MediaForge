@@ -96,13 +96,24 @@ class SocialService:
                 scheduled_at=payload.scheduled_at if is_scheduled else None,
             )
 
-            # Enqueue to background worker for actual publishing
+            # Enqueue to background worker or process in-process
             if not is_scheduled:
+                dispatched = False
                 try:
                     from app.workers.jobs.social import enqueue_social_publication
                     enqueue_social_publication(str(pub.id))
+                    dispatched = True
                 except Exception:
-                    pass  # Worker may not be available in dev
+                    pass
+
+                from app.core.config import get_settings
+                if not dispatched and getattr(get_settings(), "worker_sync_fallback", True):
+                    await self.process_publication(str(pub.id))
+                    if hasattr(self._social, "_session") and hasattr(self._social._session, "refresh"):
+                        try:
+                            await self._social._session.refresh(pub)
+                        except Exception:
+                            pass
             publications.append(
                 SocialPublicationResponse(
                     id=pub.id,
@@ -169,11 +180,17 @@ class SocialService:
         if pub is None:
             raise NotFoundError("publication not found")
         pub.status = "queued"
+        dispatched = False
         try:
             from app.workers.jobs.social import enqueue_social_publication
             enqueue_social_publication(str(pub.id))
+            dispatched = True
         except Exception:
             pass
+        from app.core.config import get_settings
+        if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+            await self.process_publication(str(pub.id))
+            await self._social._session.refresh(pub)
         return SocialPublicationResponse(
             id=pub.id,
             project_id=pub.project_id,
@@ -212,7 +229,25 @@ class SocialService:
         token = account.access_token if account else None
         publisher = get_social_publisher(pub.platform)
         if publisher is not None:
-            result = await publisher.publish(pub.post_text, access_token=token)
+            # Resolve project video/image asset to attach to post
+            media_urls: list[str] = []
+            if pub.project_id:
+                try:
+                    from sqlalchemy import select as sa_select
+                    from app.models.asset import Asset, AssetType
+                    from app.storage.minio import UPLOADS_BUCKET, signed_url
+
+                    asset_stmt = sa_select(Asset).where(
+                        Asset.project_id == pub.project_id,
+                        Asset.file_type.in_([AssetType.VIDEO.value, AssetType.IMAGE.value]),
+                    ).order_by(Asset.created_at.desc())
+                    matching_asset = (await self._social._session.execute(asset_stmt)).scalars().first()
+                    if matching_asset and matching_asset.storage_path:
+                        media_urls.append(signed_url(UPLOADS_BUCKET, matching_asset.storage_path))
+                except Exception:
+                    pass
+
+            result = await publisher.publish(pub.post_text, media_urls=media_urls, access_token=token)
             if result.success:
                 pub.status = "published"
                 pub.post_url = result.post_url or f"https://{pub.platform}.com/post/{result.post_id}"

@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models."""
 from app.models.asset import Asset, AssetType
+from app.models.brand import BrandProfile
 from app.models.content_intelligence import (
     ContentIntelligence,
     ContentType,

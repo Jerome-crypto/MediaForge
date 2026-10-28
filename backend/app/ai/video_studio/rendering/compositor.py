@@ -359,6 +359,91 @@ class VideoCompositor:
         return output
 
     def _concat_segments(self, segments: list[Path], output: Path) -> Path:
+        """Concatenate scene segments with cross-dissolve fade transitions.
+
+        Uses FFmpeg's xfade filter (available since FFmpeg 4.3) for smooth 0.4-second
+        dissolves between scenes. Falls back to hard-cut concat on older builds.
+        """
+        if len(segments) == 1:
+            # Single scene — just copy it
+            import shutil
+            shutil.copy2(str(segments[0]), str(output))
+            return output
+
+        # Attempt xfade cross-dissolve chain
+        try:
+            return self._xfade_segments(segments, output)
+        except Exception as exc:
+            log.warning("compositor.xfade_failed_fallback_concat", error=str(exc))
+            return self._plain_concat(segments, output)
+
+    def _xfade_segments(self, segments: list[Path], output: Path) -> Path:
+        """Chain scenes with xfade=transition=fade:duration=0.4.
+
+        The xfade 'offset' parameter specifies the timestamp (in seconds) in the
+        first input stream where the transition starts.  We probe each segment's
+        actual duration so that offsets are always accurate regardless of
+        differences between the scene plan and the rendered file length.
+        """
+        FADE_DUR = 0.4  # seconds — must be < min scene duration
+
+        # Probe real durations so offsets are correct
+        durations: list[float] = []
+        for seg in segments:
+            dur = self._probe_duration(seg)
+            durations.append(max(dur, FADE_DUR + 0.1))
+
+        inputs: list[str] = []
+        for seg in segments:
+            inputs += ["-i", str(seg)]
+
+        # Build filter_complex with cumulative offset:
+        # xfade starts at (sum_of_prior_durations - fade_duration) of the chain
+        filter_parts: list[str] = []
+        prev_label = "0:v"
+        cumulative_offset = 0.0
+        for i in range(1, len(segments)):
+            cumulative_offset += durations[i - 1] - FADE_DUR
+            offset = max(0.0, round(cumulative_offset, 3))
+            out_label = f"v{i}"
+            filter_parts.append(
+                f"[{prev_label}][{i}:v]xfade=transition=fade:duration={FADE_DUR}:offset={offset}[{out_label}]"
+            )
+            prev_label = out_label
+
+        cmd = [
+            "ffmpeg", "-y",
+            *inputs,
+            "-filter_complex", ";".join(filter_parts),
+            "-map", f"[{prev_label}]",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-an",
+            str(output),
+        ]
+        self._run_ffmpeg(cmd)
+        return output
+
+    @staticmethod
+    def _probe_duration(path: Path) -> float:
+        """Return video duration in seconds via ffprobe (fallback: 8.0)."""
+        try:
+            import subprocess as _sp
+            result = _sp.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    str(path),
+                ],
+                capture_output=True, text=True, timeout=10,
+            )
+            return float(result.stdout.strip())
+        except Exception:
+            return 8.0
+
+    def _plain_concat(self, segments: list[Path], output: Path) -> Path:
+        """Hard-cut concat fallback (no transitions)."""
         list_file = output.with_suffix(".txt")
         lines = [f"file '{seg.as_posix()}'" for seg in segments]
         list_file.write_text("\n".join(lines), encoding="utf-8")

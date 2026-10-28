@@ -7,7 +7,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 
-from app.api.deps import get_current_user, get_generated_content_service
+from app.api.deps import (
+    get_current_user,
+    get_generated_content_service,
+    get_translation_service,
+)
 from app.models.user import User
 from app.schemas.generated_content import (
     GenerateContentRequest,
@@ -16,7 +20,13 @@ from app.schemas.generated_content import (
     GeneratedContentResponse,
     RegenerateContentRequest,
 )
+from app.schemas.translation import (
+    TranslateContentRequest,
+    TranslateTextRequest,
+    TranslationResponse,
+)
 from app.services.generated_content import GeneratedContentService
+from app.services.translation_service import TranslationService
 
 router = APIRouter(prefix="/content", tags=["content"])
 
@@ -92,3 +102,36 @@ async def export_content(
             "Content-Disposition": f'attachment; filename="content-{content_id}.{extension}"'
         },
     )
+
+
+@router.post(
+    "/{content_id}/translate",
+    response_model=TranslationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Translate generated content into target language",
+)
+async def translate_content(
+    content_id: uuid.UUID,
+    payload: TranslateContentRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    translation_service: Annotated[TranslationService, Depends(get_translation_service)],
+) -> TranslationResponse:
+    """Translates existing content using Groq Llama 3.3 70B multilingual prompt."""
+    return await translation_service.translate_generated_content(
+        current_user.id, content_id, payload
+    )
+
+
+@router.post(
+    "/translate-text",
+    response_model=TranslationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Translate raw text into target language",
+)
+async def translate_raw_text(
+    payload: TranslateTextRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    translation_service: Annotated[TranslationService, Depends(get_translation_service)],
+) -> TranslationResponse:
+    """Translates arbitrary text snippet into target language."""
+    return await translation_service.translate_text(payload)

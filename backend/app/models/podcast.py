@@ -60,8 +60,8 @@ class Podcast(Base, UUIDPKMixin, TimestampMixin):
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
-    knowledge_record_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("knowledge_records.id", ondelete="CASCADE"), index=True
+    knowledge_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("knowledge_records.id", ondelete="CASCADE"), nullable=True, index=True
     )
     story_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("stories.id", ondelete="SET NULL"), nullable=True, index=True

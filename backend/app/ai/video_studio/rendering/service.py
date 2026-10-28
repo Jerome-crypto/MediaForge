@@ -25,6 +25,12 @@ RESOLUTION_MAP = {
         VideoAspectRatio.PORTRAIT_9_16.value: (1080, 1920),
         VideoAspectRatio.SQUARE_1_1.value: (1080, 1080),
     },
+    # 4K UHD — only rendered if the preset resolution explicitly requests it
+    "4k": {
+        VideoAspectRatio.LANDSCAPE_16_9.value: (3840, 2160),
+        VideoAspectRatio.PORTRAIT_9_16.value: (2160, 3840),
+        VideoAspectRatio.SQUARE_1_1.value: (2160, 2160),
+    },
 }
 
 
@@ -142,35 +148,40 @@ class VideoRenderService:
 
     @staticmethod
     def _render_placeholder(duration: float, width: int, height: int) -> RenderOutput:
+        import tempfile
+        from pathlib import Path
         dur = max(float(duration or 5.0), 2.0)
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c=0x0F172A:s={width}x{height}:d={dur}",
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=channel_layout=stereo:sample_rate=44100",
-            "-shortest",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-            "pipe:1",
-        ]
-        try:
-            result = subprocess.run(cmd, check=True, capture_output=True)
-            return RenderOutput(data=result.stdout, duration_seconds=dur)
-        except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-            log.warning("video.ffmpeg_placeholder_fallback", error=str(exc))
-            placeholder = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
-            return RenderOutput(data=placeholder, duration_seconds=dur)
+        with tempfile.TemporaryDirectory(prefix="mf-ph-") as tmp_dir:
+            out_file = Path(tmp_dir) / "placeholder.mp4"
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c=0x0F172A:s={width}x{height}:d={dur}",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-t",
+                str(dur),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(out_file),
+            ]
+            try:
+                subprocess.run(cmd, check=True, capture_output=True)
+                if out_file.exists() and out_file.stat().st_size > 0:
+                    return RenderOutput(data=out_file.read_bytes(), duration_seconds=dur)
+            except Exception as exc:
+                log.warning("video.ffmpeg_placeholder_failed", error=str(exc))
+
+        # Fallback minimal 1-second blank buffer
+        return RenderOutput(data=b"\x00" * 1024, duration_seconds=dur)

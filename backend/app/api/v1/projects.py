@@ -10,6 +10,7 @@ from app.api.deps import (
     get_current_user,
     get_generated_content_service,
     get_project_service,
+    get_thumbnail_service,
 )
 from app.models.project import ProjectStatus
 from app.models.user import User
@@ -19,8 +20,10 @@ from app.schemas.project import (
     ProjectResponse,
     ProjectUpdate,
 )
+from app.schemas.thumbnail import GenerateThumbnailRequest, ThumbnailResponse
 from app.services.generated_content import GeneratedContentService
 from app.services.project import ProjectService
+from app.services.thumbnail_service import ThumbnailService
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -107,5 +110,23 @@ async def generate_project_content(
         "status": "completed",
         "word_count": len(result_text.split()),
     }
+
+
+@router.post(
+    "/{project_id}/generate-thumbnail",
+    response_model=ThumbnailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Generate high-impact video/social thumbnail",
+)
+async def generate_project_thumbnail(
+    project_id: uuid.UUID,
+    payload: GenerateThumbnailRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    thumbnail_service: Annotated[ThumbnailService, Depends(get_thumbnail_service)],
+) -> ThumbnailResponse:
+    """Extracts video keyframes and composes a bold, high-contrast thumbnail graphic."""
+    if payload.project_id != project_id:
+        payload = payload.model_copy(update={"project_id": project_id})
+    return await thumbnail_service.generate_thumbnail(current_user.id, payload)
 
 

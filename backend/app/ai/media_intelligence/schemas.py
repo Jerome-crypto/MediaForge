@@ -36,6 +36,8 @@ class FramePlan:
     width: int | None = None
     height: int | None = None
     metadata: dict | None = None
+    image_bytes: bytes | None = None
+
 
 
 @dataclass(slots=True)

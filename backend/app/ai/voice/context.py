@@ -57,7 +57,7 @@ STYLE_PREFIXES = {
 }
 
 
-def apply_narration_style(text: str, style: str, *, engine: str = "edge_tts") -> str:
+def apply_narration_style(text: str, style: str, *, engine: str = "") -> str:
     """Apply a narration style to text.
 
     TTS synthesis engines read every character literally, so injecting

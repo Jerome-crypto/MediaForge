@@ -59,6 +59,7 @@ class VisualAnalysisEngine:
                     width=width,
                     height=height,
                     metadata={"scene_rank": scene.rank},
+                    image_bytes=encoded.tobytes(),
                 )
             )
         cap.release()
@@ -109,10 +110,17 @@ class VisualAnalysisEngine:
         *,
         filename: str,
         scene: ScenePlan,
-        ocr_text: str | None,
-        face_count: int | None,
-        transcript_excerpt: str | None,
+        frame_bytes: bytes | None = None,
+        ocr_text: str | None = None,
+        face_count: int | None = None,
+        transcript_excerpt: str | None = None,
     ) -> str:
+        # 1. Try real vision inspection via Groq Vision API or Ollama Vision
+        if frame_bytes:
+            vision_desc = self._describe_with_vision_api(frame_bytes)
+            if vision_desc:
+                return vision_desc
+
         prompt = render_prompt(
             "media_intelligence",
             filename=filename,
@@ -131,6 +139,80 @@ class VisualAnalysisEngine:
             if face_count:
                 parts.append(f"{face_count} people visible")
             return ". ".join(parts) + "."
+
+    def _describe_with_vision_api(self, frame_bytes: bytes) -> str | None:
+        import base64
+        import httpx
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        b64_img = base64.b64encode(frame_bytes).decode("utf-8")
+
+        # 1. Free Cloud Open-Source Vision (Groq: llama-3.2-11b-vision-preview)
+        api_key = settings.groq_api_key or settings.llm_api_key
+        if api_key:
+            try:
+                url = "https://api.groq.com/openai/v1/chat/completions"
+                headers = {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                }
+                payload = {
+                    "model": "llama-3.2-11b-vision-preview",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": (
+                                        "Describe what is happening in this video scene in 1-2 concise, factual sentences. "
+                                        "Focus on people, activity, setting, and mood."
+                                    ),
+                                },
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": f"data:image/jpeg;base64,{b64_img}"
+                                    },
+                                },
+                            ],
+                        }
+                    ],
+                    "temperature": 0.2,
+                    "max_tokens": 120,
+                }
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        desc = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                        if desc:
+                            return desc
+            except Exception:
+                pass
+
+        # 2. Free Local Vision (Ollama: moondream, llava, or qwen2.5-vl)
+        try:
+            ollama_url = f"{settings.ollama_base_url.rstrip('/')}/api/generate"
+            payload = {
+                "model": "moondream",
+                "prompt": "Describe what is happening in this video frame in 1-2 concise sentences.",
+                "images": [b64_img],
+                "stream": False,
+            }
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.post(ollama_url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    desc = data.get("response", "").strip()
+                    if desc:
+                        return desc
+        except Exception:
+            pass
+
+        return None
+
 
     def detect_entities(
         self,
@@ -247,6 +329,7 @@ class VisualAnalysisEngine:
                 width=width,
                 height=height,
                 metadata={"source": "image"},
+                image_bytes=body,
             )
         ]
 

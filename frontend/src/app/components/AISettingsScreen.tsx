@@ -53,6 +53,8 @@ export function AISettingsScreen({ navigate }: Props) {
   const [targetAudience, setTargetAudience] = useState(localStorage.getItem("mediaforge_target_audience") || "General Public & Social Followers");
   const [brandTone, setBrandTone] = useState(localStorage.getItem("mediaforge_brand_tone") || "Inspirational & Engaging");
   const [captionStyle, setCaptionStyle] = useState(localStorage.getItem("mediaforge_caption_style") || "Clean Subtitles (Yellow/White)");
+  const [primaryColor, setPrimaryColor] = useState(localStorage.getItem("mediaforge_primary_color") || "#15803D");
+  const [hashtags, setHashtags] = useState(localStorage.getItem("mediaforge_hashtags") || "#MediaForge #Impact #Storytelling");
   const [personaSaved, setPersonaSaved] = useState(false);
 
   // Engine State
@@ -87,7 +89,20 @@ export function AISettingsScreen({ navigate }: Props) {
   useEffect(() => {
     loadSettings();
     loadSocialAccounts();
+    loadBrandProfile();
   }, []);
+
+  const loadBrandProfile = async () => {
+    try {
+      const b = await api.getBrandProfile();
+      if (b.name) setBrandName(b.name);
+      if (b.tone_of_voice) setBrandTone(b.tone_of_voice);
+      if (b.primary_color) setPrimaryColor(b.primary_color);
+      if (b.hashtags) setHashtags(b.hashtags);
+    } catch {
+      // Local fallback
+    }
+  };
 
   const loadSettings = async () => {
     setLoading(true);
@@ -120,11 +135,25 @@ export function AISettingsScreen({ navigate }: Props) {
     }
   };
 
-  const handleSavePersona = () => {
+  const handleSavePersona = async () => {
     localStorage.setItem("mediaforge_brand_name", brandName);
     localStorage.setItem("mediaforge_target_audience", targetAudience);
     localStorage.setItem("mediaforge_brand_tone", brandTone);
     localStorage.setItem("mediaforge_caption_style", captionStyle);
+    localStorage.setItem("mediaforge_primary_color", primaryColor);
+    localStorage.setItem("mediaforge_hashtags", hashtags);
+
+    try {
+      await api.updateBrandProfile({
+        name: brandName,
+        tone_of_voice: brandTone,
+        primary_color: primaryColor,
+        hashtags: hashtags,
+      });
+    } catch {
+      // Offline fallback
+    }
+
     setPersonaSaved(true);
     setTimeout(() => setPersonaSaved(false), 2500);
   };
@@ -334,6 +363,41 @@ export function AISettingsScreen({ navigate }: Props) {
                     <option value="Minimalist Lower-Third">Minimalist Lower-Third</option>
                     <option value="High-Contrast Dark Box">High-Contrast Dark Box</option>
                   </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                      Primary Brand Color
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={primaryColor}
+                        onChange={e => setPrimaryColor(e.target.value)}
+                        className="w-10 h-10 rounded-xl border border-slate-200 cursor-pointer p-1"
+                      />
+                      <input
+                        type="text"
+                        value={primaryColor}
+                        onChange={e => setPrimaryColor(e.target.value)}
+                        placeholder="#15803D"
+                        className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono text-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
+                      Brand Hashtags & Keywords
+                    </label>
+                    <input
+                      value={hashtags}
+                      onChange={e => setHashtags(e.target.value)}
+                      placeholder="#MediaForge #Impact #Africa"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 bg-white"
+                    />
+                  </div>
                 </div>
               </div>
 

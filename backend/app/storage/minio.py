@@ -78,28 +78,50 @@ def get_s3_client(settings: Settings | None = None):
     )
 
 
+from pathlib import Path
+import shutil
+
+from botocore.exceptions import BotoCoreError, ClientError
+
+from app.core.logging import get_logger
+
+_log = get_logger("mediaforge.storage")
+LOCAL_STORAGE_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "storage"
+
+
+def _local_path(bucket: str, key: str) -> Path:
+    clean_key = key.lstrip("/\\").replace("\\", "/")
+    return LOCAL_STORAGE_DIR / bucket / Path(clean_key)
+
+
 def ensure_buckets(settings: Settings | None = None) -> None:
     s = settings or get_settings()
-    client = get_s3_client(s)
-    cors_configuration = {
-        "CORSRules": [
-            {
-                "AllowedHeaders": ["*"],
-                "AllowedMethods": ["GET", "PUT", "POST", "HEAD", "DELETE"],
-                "AllowedOrigins": ["*"],
-                "ExposeHeaders": ["ETag"],
-                "MaxAgeSeconds": 3600,
-            }
-        ]
-    }
-    existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
     for b in BUCKETS:
-        if b not in existing:
-            client.create_bucket(Bucket=b)
-        try:
-            client.put_bucket_cors(Bucket=b, CORSConfiguration=cors_configuration)
-        except Exception:
-            pass
+        (LOCAL_STORAGE_DIR / b).mkdir(parents=True, exist_ok=True)
+
+    try:
+        client = get_s3_client(s)
+        cors_configuration = {
+            "CORSRules": [
+                {
+                    "AllowedHeaders": ["*"],
+                    "AllowedMethods": ["GET", "PUT", "POST", "HEAD", "DELETE"],
+                    "AllowedOrigins": ["*"],
+                    "ExposeHeaders": ["ETag"],
+                    "MaxAgeSeconds": 3600,
+                }
+            ]
+        }
+        existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
+        for b in BUCKETS:
+            if b not in existing:
+                client.create_bucket(Bucket=b)
+            try:
+                client.put_bucket_cors(Bucket=b, CORSConfiguration=cors_configuration)
+            except Exception:
+                pass
+    except Exception as exc:
+        _log.warning("s3.ensure_buckets_offline", error=str(exc))
 
 
 def signed_url(
@@ -110,48 +132,89 @@ def signed_url(
     method: str = "get_object",
     settings: Settings | None = None,
 ) -> str:
+    # If the file exists locally, prefer the local storage endpoint
+    # so that download links work even when MinIO is offline.
+    clean_key = key.lstrip("/\\").replace("\\", "/")
+    local_file = _local_path(bucket, key)
+    if local_file.exists():
+        return f"/api/v1/storage/{bucket}/{clean_key}"
+
     s = settings or get_settings()
-    # Use the public endpoint for browser-facing presigned URLs so the
-    # signature matches the host the client will actually hit.
-    client = _client_for(
-        s.minio_public_endpoint,
-        s.minio_access_key,
-        s.minio_secret_key,
-        s.minio_region,
-        s.minio_secure,
-    )
-    return client.generate_presigned_url(
-        ClientMethod=method,
-        Params={"Bucket": bucket, "Key": key},
-        ExpiresIn=expires_seconds,
-    )
+    try:
+        # Use the public endpoint for browser-facing presigned URLs so the
+        # signature matches the host the client will actually hit.
+        client = _client_for(
+            s.minio_public_endpoint,
+            s.minio_access_key,
+            s.minio_secret_key,
+            s.minio_region,
+            s.minio_secure,
+        )
+        # Verify MinIO is reachable before generating a presigned URL
+        client.head_bucket(Bucket=bucket)
+        return client.generate_presigned_url(
+            ClientMethod=method,
+            Params={"Bucket": bucket, "Key": key},
+            ExpiresIn=expires_seconds,
+        )
+    except Exception:
+        return f"/api/v1/storage/{bucket}/{clean_key}"
+
 
 
 def put_object(bucket: str, key: str, body: bytes, content_type: str | None = None) -> None:
-    client = get_s3_client()
-    kwargs: dict = {"Bucket": bucket, "Key": key, "Body": body}
-    if content_type:
-        kwargs["ContentType"] = content_type
-    client.put_object(**kwargs)
+    local_file = _local_path(bucket, key)
+    local_file.parent.mkdir(parents=True, exist_ok=True)
+    local_file.write_bytes(body)
+
+    try:
+        client = get_s3_client()
+        kwargs: dict = {"Bucket": bucket, "Key": key, "Body": body}
+        if content_type:
+            kwargs["ContentType"] = content_type
+        client.put_object(**kwargs)
+    except Exception as exc:
+        _log.warning("s3.put_object_offline", bucket=bucket, key=key, error=str(exc))
 
 
 def get_object(bucket: str, key: str) -> bytes:
-    client = get_s3_client()
-    response = client.get_object(Bucket=bucket, Key=key)
-    return response["Body"].read()
+    try:
+        client = get_s3_client()
+        response = client.get_object(Bucket=bucket, Key=key)
+        return response["Body"].read()
+    except Exception:
+        local_file = _local_path(bucket, key)
+        if local_file.exists():
+            return local_file.read_bytes()
+        raise
 
 
 def download_file(bucket: str, key: str, local_path: str | Path) -> None:
     """Stream download an object from storage directly to a local disk file."""
-    client = get_s3_client()
-    client.download_file(bucket, key, str(local_path))
+    try:
+        client = get_s3_client()
+        client.download_file(bucket, key, str(local_path))
+    except Exception:
+        local_file = _local_path(bucket, key)
+        if local_file.exists():
+            Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(str(local_file), str(local_path))
+            return
+        raise
 
 
 def upload_file(local_path: str | Path, bucket: str, key: str, content_type: str | None = None) -> None:
     """Stream upload a local disk file directly to storage."""
-    client = get_s3_client()
-    extra_args = {"ContentType": content_type} if content_type else None
-    client.upload_file(str(local_path), bucket, key, ExtraArgs=extra_args)
+    local_file = _local_path(bucket, key)
+    local_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(str(local_path), str(local_file))
+
+    try:
+        client = get_s3_client()
+        extra_args = {"ContentType": content_type} if content_type else None
+        client.upload_file(str(local_path), bucket, key, ExtraArgs=extra_args)
+    except Exception as exc:
+        _log.warning("s3.upload_file_offline", bucket=bucket, key=key, error=str(exc))
 
 
 def presigned_put_url(
@@ -163,15 +226,34 @@ def presigned_put_url(
 ) -> str:
     """Generate a presigned PUT URL allowing clients to upload directly to storage."""
     s = settings or get_settings()
-    client = _client_for(
-        s.minio_public_endpoint,
-        s.minio_access_key,
-        s.minio_secret_key,
-        s.minio_region,
-        s.minio_secure,
-    )
-    return client.generate_presigned_url(
-        ClientMethod="put_object",
-        Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
-        ExpiresIn=expires_seconds,
-    )
+    try:
+        client = _client_for(
+            s.minio_public_endpoint,
+            s.minio_access_key,
+            s.minio_secret_key,
+            s.minio_region,
+            s.minio_secure,
+        )
+        return client.generate_presigned_url(
+            ClientMethod="put_object",
+            Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
+            ExpiresIn=expires_seconds,
+        )
+    except Exception:
+        clean_key = key.lstrip("/\\").replace("\\", "/")
+        return f"/api/v1/storage/{bucket}/{clean_key}"
+
+
+def delete_object(bucket: str, key: str) -> None:
+    """Delete an object from storage. Non-fatal if the key does not exist."""
+    local_file = _local_path(bucket, key)
+    if local_file.exists():
+        try:
+            local_file.unlink()
+        except Exception:
+            pass
+    try:
+        client = get_s3_client()
+        client.delete_object(Bucket=bucket, Key=key)
+    except Exception:
+        pass

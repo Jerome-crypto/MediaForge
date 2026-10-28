@@ -5,6 +5,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from pydantic import BaseModel
 
 from app.api.deps import get_current_user, get_narration_service
 from app.models.user import User
@@ -134,3 +135,51 @@ async def stream_voice_audio_preview(
 ) -> Response:
     audio_bytes, media_type = await service.get_voice_preview_audio(voice_id)
     return Response(content=audio_bytes, media_type=media_type)
+
+
+@router.delete("/{voice_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_voice(
+    voice_id: uuid.UUID,
+    _current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[NarrationService, Depends(get_narration_service)],
+) -> None:
+    """Permanently delete a custom voice and its stored audio sample."""
+    from app.core.errors import NotFoundError
+    try:
+        await service.delete_voice(voice_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+class NarrateTextRequest(BaseModel):
+    text: str
+
+    model_config = {"json_schema_extra": {"example": {"text": "Hello, this is a quick narration test."}}}
+
+
+class NarrateTextResponse(BaseModel):
+    download_url: str | None = None
+    content_type: str
+
+
+@router.post("/{voice_id}/narrate-text", status_code=status.HTTP_200_OK)
+async def narrate_text_quick(
+    voice_id: uuid.UUID,
+    payload: NarrateTextRequest,
+    _current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[NarrationService, Depends(get_narration_service)],
+) -> Response:
+    """Instantly synthesize arbitrary text with the given voice.
+
+    Returns raw audio bytes (WAV or MP3) directly — no Narration record created.
+    Perfect for in-app voice previews and quick tests.
+    """
+    from app.core.errors import NotFoundError, ValidationError as MFValidationError
+    try:
+        audio_bytes, media_type = await service.narrate_text_quick(voice_id, payload.text)
+        return Response(content=audio_bytes, media_type=media_type)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except MFValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+

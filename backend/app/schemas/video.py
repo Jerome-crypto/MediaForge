@@ -128,3 +128,32 @@ class RegenerateVideoRequest(SchemaBase):
     template_type: str | None = None
     aspect_ratios: list[str] | None = None
     resolution: str | None = None
+
+
+class GenerateClipsRequest(SchemaBase):
+    project_id: uuid.UUID
+    asset_id: uuid.UUID | None = None
+    preset: str = "social_reel"
+    max_clips: int = Field(default=3, ge=1, le=5)
+    min_duration_s: float = Field(default=20.0, ge=5.0)
+    max_duration_s: float = Field(default=55.0, le=180.0)
+
+
+class GeneratedClipResponse(SchemaBase):
+    asset_id: str
+    file_name: str
+    title: str
+    reason: str
+    start_seconds: float
+    end_seconds: float
+    duration_seconds: float
+    download_url: str
+    file_size: int
+    aspect_ratio: str = "9:16"
+    captions_burned: int = 0
+
+
+class GenerateClipsResponse(SchemaBase):
+    clips: list[GeneratedClipResponse]
+    total: int
+

@@ -21,6 +21,9 @@ from app.models.asset import AssetType
 from app.models.user import User
 from app.repositories.asset import AssetRepository
 from app.schemas.video import (
+    GenerateClipsRequest,
+    GenerateClipsResponse,
+    GeneratedClipResponse,
     GenerateVideoRequest,
     GenerateVideoResponse,
     RegenerateVideoRequest,
@@ -245,3 +248,64 @@ async def get_ai_edit_job(
         return await service.get_job(current_user.id, job_id)
     except NotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+# ── Short-Form Clip Generator ──────────────────────────────────────────────────
+
+@router.post(
+    "/generate-clips",
+    response_model=GenerateClipsResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def generate_short_clips(
+    payload: GenerateClipsRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> GenerateClipsResponse:
+    """
+    Automatically detects high-impact moments and creates 9:16 vertical short clips
+    with word-by-word animated karaoke subtitles for TikTok, Reels, and Shorts.
+    """
+    import asyncio
+    from app.core.errors import NotFoundError, ValidationError as MFValidationError
+    from app.services.clip_generator import ClipGeneratorService
+
+    clip_service = ClipGeneratorService()
+    try:
+        clips = await asyncio.to_thread(
+            clip_service.generate_clips_sync,
+            project_id=payload.project_id,
+            asset_id=payload.asset_id,
+            preset=payload.preset,
+            max_clips=payload.max_clips,
+            min_duration_s=payload.min_duration_s,
+            max_duration_s=payload.max_duration_s,
+        )
+        items = [
+            GeneratedClipResponse(
+                asset_id=c["asset_id"],
+                file_name=c["file_name"],
+                title=c["title"],
+                reason=c["reason"],
+                start_seconds=c["start_seconds"],
+                end_seconds=c["end_seconds"],
+                duration_seconds=c["duration_seconds"],
+                download_url=c["download_url"],
+                file_size=c["file_size"],
+                aspect_ratio=c["aspect_ratio"],
+                captions_burned=c["captions_burned"],
+            )
+            for c in clips
+        ]
+        return GenerateClipsResponse(clips=items, total=len(items))
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (ValueError, MFValidationError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Clip generation failed: {exc}",
+        ) from exc
+

@@ -82,9 +82,18 @@ class VideoEditService:
             music_mood=req.music_mood,
         )
 
-        # Enqueue to Dramatiq background worker pool (safe, non-blocking for web process)
-        from app.workers.jobs.video import enqueue_ai_video_edit
-        enqueue_ai_video_edit(str(job.id))
+        # Enqueue to Dramatiq background worker pool or in-process fallback thread
+        dispatched = False
+        try:
+            from app.workers.jobs.video import enqueue_ai_video_edit
+            enqueue_ai_video_edit(str(job.id))
+            dispatched = True
+        except Exception as exc:
+            log.warning("video_edit.enqueue_failed", error=str(exc))
+
+        from app.core.config import get_settings
+        if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+            asyncio.create_task(asyncio.to_thread(run_edit_job_sync, str(job.id)))
 
         log.info("video_edit.queued", job_id=str(job.id), preset=req.preset)
         return self._to_response(job, download_url=None)
@@ -162,6 +171,10 @@ def run_edit_job_sync(job_id: str) -> None:
 
         if job is None:
             log.error("video_edit.job_not_found", job_id=job_id)
+            return
+
+        if job.status == EditJobStatus.COMPLETED.value:
+            log.info("video_edit.job_already_completed", job_id=job_id)
             return
 
         job.status = EditJobStatus.PROCESSING.value

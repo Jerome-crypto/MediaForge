@@ -28,9 +28,16 @@ class EdgeTTSProvider(VoiceProvider):
     engine_name = "edge_tts"
 
     async def synthesize(self, text: str, voice_id: str) -> AudioFile:
-        voice = DEFAULT_EDGE_VOICES.get(voice_id.lower(), voice_id)
-        if not voice or voice == "default":
-            voice = "en-US-AvaNeural"
+        raw_vid = (voice_id or "").strip()
+        voice = DEFAULT_EDGE_VOICES.get(raw_vid.lower(), raw_vid)
+        
+        # If voice_id is a UUID, custom ID, or not a recognized Edge neural voice format
+        is_known_edge_voice = (
+            voice in DEFAULT_EDGE_VOICES.values() or 
+            (isinstance(voice, str) and "-" in voice and "Neural" in voice)
+        )
+        if not is_known_edge_voice or not voice or voice.lower() in ("default", "custom"):
+            voice = "en-US-AndrewNeural" if "male" in raw_vid.lower() else "en-US-AvaNeural"
 
         try:
             import edge_tts
@@ -45,7 +52,15 @@ class EdgeTTSProvider(VoiceProvider):
                 communicate = edge_tts.Communicate(text, voice)
                 await communicate.save(str(out_path))
             except Exception as exc:
-                raise ValidationError(f"Edge TTS synthesis failed for voice '{voice}': {exc}") from exc
+                # If the specific voice failed, attempt resilient fallback to AvaNeural
+                if voice != "en-US-AvaNeural":
+                    try:
+                        fallback_comm = edge_tts.Communicate(text, "en-US-AvaNeural")
+                        await fallback_comm.save(str(out_path))
+                    except Exception:
+                        raise ValidationError(f"Edge TTS synthesis failed for voice '{voice}': {exc}") from exc
+                else:
+                    raise ValidationError(f"Edge TTS synthesis failed for voice '{voice}': {exc}") from exc
 
             if not out_path.exists() or out_path.stat().st_size == 0:
                 raise ValidationError("Edge TTS did not produce audio output")

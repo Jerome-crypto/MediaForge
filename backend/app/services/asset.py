@@ -4,10 +4,12 @@ from __future__ import annotations
 import mimetypes
 import uuid
 from pathlib import Path
+from typing import Any
 
 from fastapi import UploadFile
 
 from app.core.errors import NotFoundError, ValidationError
+from app.core.logging import get_logger
 from app.models.asset import Asset, AssetType
 from app.repositories.asset import AssetRepository
 from app.repositories.project import ProjectRepository
@@ -19,6 +21,8 @@ from app.schemas.asset import (
     PresignedUploadResponse,
 )
 from app.storage.minio import UPLOADS_BUCKET, put_object, signed_url
+
+log = get_logger("mediaforge.services.asset")
 
 # Extension and MIME fallbacks for document detection.
 _DOCUMENT_EXTENSIONS = {
@@ -104,8 +108,11 @@ class AssetService:
         response = self._to_response(asset)
 
         if file_type in (AssetType.AUDIO, AssetType.VIDEO):
-            from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
-            enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+            try:
+                from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
+                enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+            except Exception as exc:
+                log.warning("asset.pipeline_enqueue_offline", error=str(exc))
 
         return response
 
@@ -167,9 +174,11 @@ class AssetService:
         response = self._to_response(asset)
 
         if file_type in (AssetType.AUDIO, AssetType.VIDEO):
-            from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
-
-            enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+            try:
+                from app.services.pipeline_runner import enqueue_content_intelligence_pipeline
+                enqueue_content_intelligence_pipeline(asset.id, file_type.value)
+            except Exception as exc:
+                log.warning("asset.pipeline_enqueue_offline", error=str(exc))
 
         return response
 

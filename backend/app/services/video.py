@@ -96,8 +96,6 @@ class VideoProjectService:
         brand = payload.brand.model_dump(exclude_none=True) if payload.brand else None
 
         if payload.background:
-            from app.workers.jobs.video import enqueue_story_video_generation
-
             pending = await self._videos.create_pending(
                 project_id=payload.project_id,
                 story_id=story.id,
@@ -107,7 +105,20 @@ class VideoProjectService:
                 resolution=resolution,
                 brand=brand,
             )
-            enqueue_story_video_generation(str(pending.id))
+            dispatched = False
+            try:
+                from app.workers.jobs.video import enqueue_story_video_generation
+                enqueue_story_video_generation(str(pending.id))
+                dispatched = True
+            except Exception:
+                pass
+
+            from app.core.config import get_settings
+            if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+                from app.services.video_runner import VideoProjectRunner
+                runner = VideoProjectRunner()
+                import asyncio
+                asyncio.create_task(asyncio.to_thread(runner.run_generation, str(pending.id)))
             return GenerateVideoResponse(item=self._to_response(pending), enqueued=True)
 
         assets = await self._assets.list_for_project(payload.project_id, owner_id)

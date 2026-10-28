@@ -95,7 +95,21 @@ class AuthService:
         settings = get_settings()
         reset_url = f"{settings.client_url.rstrip('/')}/reset-password?token={token}"
 
-        await EmailService.async_send_password_reset(user.email, user.name, reset_url)
+        sent = await EmailService.async_send_password_reset(user.email, user.name, reset_url)
+
+        # In development mode, log the reset URL to the console so developers
+        # can complete the flow without a working SMTP configuration.
+        if not sent and settings.is_development:
+            import logging
+            logging.getLogger("mediaforge.auth").warning(
+                f"[DEV MODE] Password reset URL for {email}: {reset_url}"
+            )
+            return {
+                "message": "Password reset email could not be sent (SMTP not configured). "
+                           "Check the server console for the reset link.",
+                "dev_reset_url": reset_url,
+            }
+
         return {"message": "Password reset email sent successfully."}
 
     async def reset_password(self, token: str, new_password: str) -> dict[str, str]:

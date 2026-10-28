@@ -3,7 +3,7 @@ import { NavigateFn } from "../App";
 import {
   Download, Share2, Copy, Check, Play, Pause,
   ChevronLeft, FileText, Video, Mic, Image, Package, ArrowDownToLine,
-  Loader2, AlertCircle, RefreshCw, Send, Scissors, Trash2, X
+  Loader2, AlertCircle, RefreshCw, Send, Scissors, Trash2, X, Languages
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -13,6 +13,8 @@ import type { Asset, Project } from "../../lib/types";
 import { ClipTrimmer } from "./ClipTrimmer";
 import { VideoEditModal } from "./VideoEditModal";
 import { PublishPostModal } from "./PublishPostModal";
+import { ThumbnailModal } from "./ThumbnailModal";
+import { TranslateModal } from "./TranslateModal";
 
 interface Props { navigate: NavigateFn; params?: any; }
 
@@ -40,6 +42,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 function getAssetEmoji(mimeType: string, fileType: string): string {
+  if (fileType === "generated_clip" || fileType?.includes("clip")) return "📱";
   if (mimeType?.startsWith("video/")) return "🎬";
   if (mimeType?.startsWith("audio/")) return "🎙️";
   if (mimeType?.startsWith("image/")) return "🖼️";
@@ -67,6 +70,8 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [generatedContent, setGeneratedContent] = useState<any[]>([]);
   const [narrations, setNarrations] = useState<any[]>([]);
   const [videoRenders, setVideoRenders] = useState<any[]>([]);
+  const [podcasts, setPodcasts] = useState<any[]>([]);
+  const [synthesizingPodcast, setSynthesizingPodcast] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
@@ -77,6 +82,8 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [generateError, setGenerateError] = useState("");
   const [trimmingAsset, setTrimmingAsset] = useState<Asset | null>(null);
   const [aiEditingAsset, setAiEditingAsset] = useState<Asset | null>(null);
+  const [showThumbnailModal, setShowThumbnailModal] = useState(false);
+  const [translatingItem, setTranslatingItem] = useState<any | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Synthesize narration modal & content actions
@@ -97,6 +104,76 @@ export function ProjectWorkspace({ navigate, params }: Props) {
   const [inlineContentType, setInlineContentType] = useState("social");
   const [inlinePrompt, setInlinePrompt] = useState("");
   const [showInlineCreate, setShowInlineCreate] = useState(false);
+  const [generatingClips, setGeneratingClips] = useState(false);
+
+  const handleAutoGenerateClips = async () => {
+    if (!projectId) return;
+    const targetVideo = assets.find(a => a.mime_type?.startsWith("video/")) || assets[0];
+    if (!targetVideo) {
+      toast.error("Please upload a video file first to generate vertical short clips.");
+      return;
+    }
+    setGeneratingClips(true);
+    const tid = toast.loading("Generating 9:16 vertical short clips...", {
+      description: "Detecting viral moments, cropping to 9:16 & burning karaoke captions.",
+    });
+    try {
+      const res = await api.generateClips(projectId, {
+        assetId: targetVideo.id,
+        preset: "social_reel",
+        maxClips: 3,
+      });
+      await loadAll();
+      toast.success(`Generated ${res.clips?.length || 0} vertical short clips!`, {
+        id: tid,
+        description: "Your clips are ready to preview and download.",
+      });
+    } catch (err: any) {
+      toast.error("Clip generation failed", {
+        id: tid,
+        description: err.message || "Failed to generate short clips.",
+      });
+    } finally {
+      setGeneratingClips(false);
+    }
+  };
+
+  const handleSynthesizeMultiVoicePodcast = async () => {
+    if (!projectId) return;
+    setSynthesizingPodcast(true);
+    const tid = toast.loading("Synthesizing multi-speaker podcast audio...", {
+      description: "Parsing dialogue turns, synthesizing neural voices and mixing background music.",
+    });
+    try {
+      let podcastId = podcasts[0]?.id;
+      if (!podcastId) {
+        const genRes = await api.generatePodcast({
+          project_id: projectId,
+          podcast_format: "interview_podcast",
+          audience: "general",
+          template_type: "educational",
+        });
+        podcastId = genRes.podcast_id;
+      }
+      if (!podcastId) throw new Error("Could not initialize podcast episode.");
+
+      const res = await api.synthesizePodcastAudio(podcastId, {
+        include_music: true,
+      });
+      await loadAll();
+      toast.success("Podcast audio synthesized successfully!", {
+        id: tid,
+        description: `Rendered ${res.segments_rendered} dialogue turns (${Math.round(res.duration_seconds)}s).`,
+      });
+    } catch (err: any) {
+      toast.error("Podcast synthesis failed", {
+        id: tid,
+        description: err.message || "Failed to synthesize multi-speaker dialogue audio.",
+      });
+    } finally {
+      setSynthesizingPodcast(false);
+    }
+  };
 
   useEffect(() => {
     loadAll();
@@ -115,15 +192,17 @@ export function ProjectWorkspace({ navigate, params }: Props) {
         setProject(proj);
         setAssets(assetRes.items || []);
 
-        // Load AI-generated content, narrations, and video renders in parallel
-        const [contentRes, narrationRes, videoRes] = await Promise.all([
+        // Load AI-generated content, narrations, video renders, and podcasts in parallel
+        const [contentRes, narrationRes, videoRes, podcastRes] = await Promise.all([
           api.listGeneratedContent(projectId).catch(() => ({ items: [] })),
           api.listProjectNarrations(projectId).catch(() => ({ items: [] })),
           api.listProjectVideoRenders(projectId).catch(() => ({ items: [] })),
+          api.listPodcasts(projectId).catch(() => ({ items: [] })),
         ]);
         setGeneratedContent(contentRes.items || []);
         setNarrations(narrationRes.items || []);
         setVideoRenders(videoRes.items || []);
+        setPodcasts(podcastRes.items || []);
       }
     } catch (e: any) {
       // If the refresh mechanism also failed (401 after retry), don't show error —
@@ -182,8 +261,8 @@ export function ProjectWorkspace({ navigate, params }: Props) {
     ? new Date(project.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : "";
 
-  const uploadedAssets = assets.filter(a => !a.file_type?.startsWith("generated_"));
-  const generatedAssets = assets.filter(a => a.file_type?.startsWith("generated_"));
+  const uploadedAssets = assets.filter(a => !a.file_type?.startsWith("generated_") && !a.file_name?.startsWith("clip_"));
+  const generatedAssets = assets.filter(a => a.file_type?.startsWith("generated_") || a.file_name?.startsWith("clip_"));
 
   const socialPost = generatedContent.find(c => c.content_type === "social" || c.content_type === "linkedin");
   const blogPost = generatedContent.find(c => c.content_type === "blog");
@@ -431,6 +510,34 @@ export function ProjectWorkspace({ navigate, params }: Props) {
             await loadAll();
           }}
           onCancel={() => setAiEditingAsset(null)}
+        />
+      )}
+
+      {/* AI Thumbnail Modal */}
+      {showThumbnailModal && (
+        <ThumbnailModal
+          projectId={projectId || ""}
+          defaultTitle={projectTitle}
+          videoAsset={assets.find(a => a.mime_type?.startsWith("video/")) || null}
+          onDone={async () => {
+            setShowThumbnailModal(false);
+            await loadAll();
+          }}
+          onCancel={() => setShowThumbnailModal(false)}
+        />
+      )}
+
+      {/* Multilingual Translate Modal */}
+      {translatingItem && (
+        <TranslateModal
+          contentId={translatingItem.id}
+          sourceText={translatingItem.content || translatingItem.versions?.[0]?.content || ""}
+          title={translatingItem.versions?.[0]?.title || translatingItem.content_type || "Content"}
+          onDone={async () => {
+            setTranslatingItem(null);
+            await loadAll();
+          }}
+          onCancel={() => setTranslatingItem(null)}
         />
       )}
 
@@ -729,6 +836,13 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                           <Send size={11} /> Publish
                         </button>
                         <button
+                          onClick={() => setTranslatingItem(content)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-semibold border border-blue-200 transition-all"
+                          title="Translate with AI (Swahili, French, Kinyarwanda, Luganda, etc.)"
+                        >
+                          <Languages size={11} /> Translate
+                        </button>
+                        <button
                           onClick={() => {
                             setRegenModalItem(content);
                             setRegenPrompt("");
@@ -909,25 +1023,50 @@ export function ProjectWorkspace({ navigate, params }: Props) {
               {/* List narrations or audio assets */}
               {narrations.length > 0 ? (
                 <div className="flex flex-col gap-3">
-                  {narrations.slice(0, 3).map((n: any) => (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">Audio Tracks & Episodes</span>
+                    <button
+                      onClick={handleSynthesizeMultiVoicePodcast}
+                      disabled={synthesizingPodcast}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 flex items-center gap-1.5 transition-all disabled:opacity-50"
+                    >
+                      {synthesizingPodcast ? <Loader2 size={12} className="animate-spin" /> : <Mic size={12} />}
+                      Re-synthesize Multi-Voice Episode
+                    </button>
+                  </div>
+                  {narrations.slice(0, 5).map((n: any) => (
                     <div key={n.id} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
                       <Mic size={16} style={{ color: "#15803D", flexShrink: 0 }} />
                       <div className="flex-1 min-w-0">
-                        <div style={{ fontSize: "12px", fontWeight: 500, color: "#0F172A" }} className="truncate">
-                          {n.title || n.voice_name || "Narration"}
+                        <div style={{ fontSize: "12px", fontWeight: 600, color: "#0F172A" }} className="truncate">
+                          {n.title || n.voice_name || "Podcast Episode Audio"}
                         </div>
                         {n.duration_seconds && (
-                          <div style={{ fontSize: "11px", color: "#64748B" }}>{Math.round(n.duration_seconds)}s</div>
+                          <div style={{ fontSize: "11px", color: "#64748B" }}>
+                            {Math.round(n.duration_seconds)}s • Multi-voice neural audio
+                          </div>
                         )}
                       </div>
                       {n.audio_url && (
-                        <audio controls src={n.audio_url} className="h-8" style={{ maxWidth: "160px" }} />
+                        <audio controls src={n.audio_url} className="h-8" style={{ maxWidth: "220px" }} />
+                      )}
+                      {n.audio_url && (
+                        <a
+                          href={n.audio_url}
+                          download="podcast_episode.mp3"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                          title="Download Audio"
+                        >
+                          <Download size={14} />
+                        </a>
                       )}
                     </div>
                   ))}
                 </div>
               ) : generatedAssets.some(a => a.mime_type?.startsWith("audio/")) ? (
-                <div>
+                <div className="flex flex-col gap-3">
                   <audio
                     ref={audioRef}
                     controls
@@ -937,43 +1076,47 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                     onPlay={() => setIsPlaying(true)}
                     onPause={() => setIsPlaying(false)}
                   />
+                  <div className="flex justify-end">
+                    <button
+                      onClick={handleSynthesizeMultiVoicePodcast}
+                      disabled={synthesizingPodcast}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 flex items-center gap-1.5 transition-all disabled:opacity-50"
+                    >
+                      {synthesizingPodcast ? <Loader2 size={12} className="animate-spin" /> : <Mic size={12} />}
+                      Synthesize Multi-Voice Episode
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-3 py-6">
                   <div style={{ fontSize: "12px", color: "#94A3B8" }}>
                     {generatedContent.some(c => c.content_type === "podcast")
-                      ? "Podcast script ready. Click below to synthesize narrator voice audio."
+                      ? "Podcast script ready. Synthesize high-fidelity multi-speaker dialogue audio."
                       : "Generate podcast content to enable audio playback"}
                   </div>
-                  {generatedContent.some(c => c.content_type === "podcast") ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
-                      onClick={async () => {
-                        const pod = generatedContent.find(c => c.content_type === "podcast");
-                        if (pod) {
-                          setNarrateItem(pod);
-                          setSynthesizeMsg("");
-                          try {
-                            const res = await api.listVoices();
-                            setVoices(res.items || []);
-                            if (res.items && res.items.length > 0) setSelectedVoiceId(res.items[0].id);
-                          } catch {}
-                        }
-                      }}
-                      className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 hover:opacity-90 transition-all shadow-sm"
+                      onClick={handleSynthesizeMultiVoicePodcast}
+                      disabled={synthesizingPodcast || generatingContent}
+                      className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 hover:opacity-90 transition-all shadow-sm disabled:opacity-50"
                       style={{ background: "#15803D" }}
                     >
-                      <Mic size={14} /> 🎙️ Synthesize Podcast Audio
+                      {synthesizingPodcast ? (
+                        <><Loader2 size={14} className="animate-spin" /> Synthesizing Dialogue…</>
+                      ) : (
+                        <><Mic size={14} /> 🎙️ Synthesize Multi-Voice Episode</>
+                      )}
                     </button>
-                  ) : (
-                    <button
-                      onClick={() => handleGenerateContent("podcast")}
-                      disabled={generatingContent}
-                      className="px-4 py-2 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-50"
-                      style={{ background: "#15803D" }}
-                    >
-                      {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Podcast"}
-                    </button>
-                  )}
+                    {!generatedContent.some(c => c.content_type === "podcast") && (
+                      <button
+                        onClick={() => handleGenerateContent("podcast")}
+                        disabled={generatingContent}
+                        className="px-4 py-2 rounded-xl text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-50"
+                      >
+                        {generatingContent ? <><Loader2 size={14} className="animate-spin" />Generating…</> : "✨ Generate Script First"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1011,7 +1154,19 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <button
+                  onClick={handleAutoGenerateClips}
+                  disabled={generatingClips}
+                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs shadow-sm transition-all disabled:opacity-50"
+                >
+                  {generatingClips ? (
+                    <><Loader2 size={15} className="animate-spin" /><span>Rendering Clips…</span></>
+                  ) : (
+                    <><span>⚡</span><span>Auto-Generate 9:16 Shorts</span></>
+                  )}
+                </button>
+
                 <button
                   onClick={() => {
                     const target = assets.find(a => a.mime_type?.startsWith("video/")) || assets[0];
@@ -1036,10 +1191,18 @@ export function ProjectWorkspace({ navigate, params }: Props) {
                       alert("Please upload or generate a video first to edit.");
                     }
                   }}
-                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-sm transition-all"
+                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs shadow-sm transition-all"
                 >
                   <span>✨</span>
-                  <span>AI Video Studio (9:16 Shorts / Silence Removal)</span>
+                  <span>AI Video Studio Presets</span>
+                </button>
+
+                <button
+                  onClick={() => setShowThumbnailModal(true)}
+                  className="flex items-center justify-center gap-2 p-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-semibold text-xs shadow-sm transition-all"
+                >
+                  <Image size={15} />
+                  <span>🖼️ AI Thumbnail Studio</span>
                 </button>
               </div>
             </div>

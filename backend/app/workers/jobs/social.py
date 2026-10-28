@@ -19,8 +19,10 @@ def social_publication_job(publication_id: str) -> None:
     async def _process():
         session_factory = get_session_factory()
         async with session_factory() as session:
-            repo = SocialRepository(session)
-            service = SocialService(repo)
+            from app.repositories.project import ProjectRepository
+            social_repo = SocialRepository(session)
+            project_repo = ProjectRepository(session)
+            service = SocialService(social_repo, project_repo)
             await service.process_publication(publication_id)
 
     asyncio.run(_process())

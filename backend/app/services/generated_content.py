@@ -137,7 +137,7 @@ class GeneratedContentService:
         from app.repositories.project import ProjectRepository
 
         reload_settings()
-        project_repo = ProjectRepository(self._content._db)
+        project_repo = ProjectRepository(self._content._session)
         project = await project_repo.get_by_id_for_owner(project_id, owner_id)
         if project is None:
             raise NotFoundError("project not found")
@@ -164,6 +164,25 @@ class GeneratedContentService:
             base_context += f"Content Style: {p_style}\n"
         if p_voice:
             base_context += f"Voice/Tone: {p_voice}\n"
+
+        # Inject Brand Persona from Brand Studio
+        try:
+            from app.services.brand_service import BrandService
+            brand_svc = BrandService(self._content._session)
+            brand = await brand_svc.get_or_create_default(owner_id)
+            if brand:
+                base_context += (
+                    f"Brand Name: {brand.name}\n"
+                    f"Brand Voice: {brand.tone_of_voice}\n"
+                )
+                if brand.tagline:
+                    base_context += f"Brand Tagline: {brand.tagline}\n"
+                if brand.hashtags:
+                    base_context += f"Brand Hashtags: {brand.hashtags}\n"
+                if brand.guidelines:
+                    base_context += f"Brand Style Guidelines: {brand.guidelines}\n"
+        except Exception:
+            pass
 
         PROMPTS: dict[str, str] = {
             "social": f"{base_context}\nWrite 3 highly engaging, platform-specific social media posts (LinkedIn, X/Twitter, Instagram/Facebook) tailored for this project.\nMake them authentic, include relevant hashtags and a strong call-to-action.\n{prompt_override}",
@@ -400,7 +419,7 @@ If you're building for {p_audience or 'a purpose-driven community'}, I'd love to
             from app.repositories.project import ProjectRepository
 
             reload_settings()
-            project_repo = ProjectRepository(self._content._db)
+            project_repo = ProjectRepository(self._content._session)
             project = await project_repo.get_by_id_for_owner(record.project_id, owner_id)
             p_title = project.title if project else "MediaForge Project"
             p_desc = (project.description if project else "") or "A MediaForge production"
@@ -480,7 +499,9 @@ If you're building for {p_audience or 'a purpose-driven community'}, I'd love to
     @staticmethod
     def _validate_content_types(content_types: list[str]) -> None:
         valid = {t.value for t in StudioContentType} | {
-            "social", "blog", "transcript", "podcast", "story", "linkedin", "documentary", "highlights"
+            "social", "blog", "transcript", "podcast", "story", "linkedin",
+            "documentary", "highlights", "marketing", "news", "education",
+            "key_takeaways", "case_study", "newsletter", "press_release"
         }
         invalid = set(content_types) - valid
         if invalid:

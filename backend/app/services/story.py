@@ -38,6 +38,7 @@ class StoryService:
     async def generate(self, owner_id: uuid.UUID, payload: GenerateStoryRequest) -> GenerateStoryResponse:
         payload.story_types = self._normalize_story_types(payload.story_types)
         payload.audience = self._normalize_audience(payload.audience)
+        payload.framework_type = self._normalize_framework(payload.framework_type)
         self._validate_story_types(payload.story_types)
         self._validate_audience(payload.audience)
         if payload.framework_type:
@@ -50,9 +51,8 @@ class StoryService:
         # Path A: Knowledge record exists and is ready
         if knowledge is not None and knowledge.status == KnowledgeStatus.COMPLETED.value:
             if payload.background:
-                from app.workers.jobs.story import enqueue_story_batch
-
                 items: list[StoryResponse] = []
+                story_ids: list[str] = []
                 for story_type in payload.story_types:
                     pending = await self._stories.create_pending(
                         project_id=knowledge.project_id,
@@ -62,15 +62,37 @@ class StoryService:
                         framework_type=payload.framework_type or "challenge_action_impact",
                     )
                     items.append(self._to_response(pending))
+                    story_ids.append(str(pending.id))
 
-                enqueue_story_batch(
-                    str(knowledge.id),
-                    payload.story_types,
-                    payload.audience,
-                    payload.supplemental_text,
-                    payload.framework_type,
-                    [str(item.id) for item in items],
-                )
+                dispatched = False
+                try:
+                    from app.workers.jobs.story import enqueue_story_batch
+                    enqueue_story_batch(
+                        str(knowledge.id),
+                        payload.story_types,
+                        payload.audience,
+                        payload.supplemental_text,
+                        payload.framework_type,
+                        story_ids,
+                    )
+                    dispatched = True
+                except Exception:
+                    pass
+
+                from app.core.config import get_settings
+                import asyncio
+                if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+                    from app.services.story_runner import StoryRunner
+                    runner = StoryRunner()
+                    for sid in story_ids:
+                        asyncio.create_task(
+                            asyncio.to_thread(
+                                runner.run_story_generation,
+                                sid,
+                                supplemental_text=payload.supplemental_text,
+                                framework_type=payload.framework_type,
+                            )
+                        )
                 return GenerateStoryResponse(items=items, enqueued=True)
 
             transcript = await self._get_transcript_content(owner_id, knowledge.transcript_id)
@@ -306,6 +328,25 @@ class StoryService:
         allowed = {item.value for item in StoryAudience}
         if audience not in allowed:
             raise ValidationError(f"invalid audience. allowed: {sorted(allowed)}")
+
+    @staticmethod
+    def _normalize_framework(framework_type: str | None) -> str:
+        if not framework_type:
+            return StoryFrameworkType.CHALLENGE_ACTION_IMPACT.value
+        clean = framework_type.strip().lower()
+        aliases = {
+            "heros_journey": StoryFrameworkType.HERO_JOURNEY.value,
+            "hero_journey": StoryFrameworkType.HERO_JOURNEY.value,
+            "hero": StoryFrameworkType.HERO_JOURNEY.value,
+            "challenge": StoryFrameworkType.CHALLENGE_ACTION_IMPACT.value,
+            "challenge_action_impact": StoryFrameworkType.CHALLENGE_ACTION_IMPACT.value,
+            "problem": StoryFrameworkType.PROBLEM_SOLUTION_OUTCOME.value,
+            "problem_solution_outcome": StoryFrameworkType.PROBLEM_SOLUTION_OUTCOME.value,
+            "before_during_after": StoryFrameworkType.BEFORE_DURING_AFTER.value,
+            "community_transformation": StoryFrameworkType.COMMUNITY_TRANSFORMATION.value,
+            "educational_journey": StoryFrameworkType.EDUCATIONAL_JOURNEY.value,
+        }
+        return aliases.get(clean, clean)
 
     @staticmethod
     def _validate_framework(framework_type: str) -> None:

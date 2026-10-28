@@ -35,12 +35,20 @@ class StoryRunner:
             if story is None:
                 log.error("story.not_found", story_id=story_id)
                 return
-            knowledge = knowledge_repo.get_by_id_sync(story.knowledge_record_id)
+            knowledge = None
+            transcript_text = None
+            if story.knowledge_record_id:
+                knowledge = knowledge_repo.get_by_id_sync(story.knowledge_record_id)
+                if knowledge and knowledge.transcript_id:
+                    transcript = transcript_repo.get_by_id_sync(knowledge.transcript_id)
+                    transcript_text = transcript.content if transcript else None
+
             if knowledge is None:
-                story_repo.mark_failed_sync(story, "knowledge record not found")
-                return
-            transcript = transcript_repo.get_by_id_sync(knowledge.transcript_id)
-            transcript_text = transcript.content if transcript else None
+                from app.models.project import Project
+                project = session.get(Project, story.project_id) if story.project_id else None
+                if project:
+                    extra = f"Project: {project.title}\n{project.description or ''}"
+                    supplemental_text = f"{supplemental_text}\n{extra}" if supplemental_text else extra
 
             story_repo.mark_processing_sync(story, progress=30)
             try:

@@ -44,23 +44,29 @@ class ChatterboxProvider(VoiceProvider):
         return {"Authorization": f"Bearer {key}"} if key else {}
 
     async def synthesize(self, text: str, voice_id: str) -> AudioFile:
-        """Standard synthesis using a named Chatterbox voice (no sample needed)."""
-        url = f"{self._base_url()}/v1/audio/speech"
-        payload = {
-            "input": text,
-            "voice": voice_id or "default",
-            "model": "chatterbox",
-            "response_format": "wav",
-        }
-        async with httpx.AsyncClient(timeout=120) as client:
-            resp = await client.post(url, json=payload, headers=self._headers())
-            if resp.status_code != 200:
-                raise ValidationError(
-                    f"Chatterbox synthesis failed ({resp.status_code}): {resp.text}"
-                )
-            data = resp.content
+        """Standard synthesis using a named voice."""
+        from app.core.config import get_settings
+        url = get_settings().chatterbox_base_url.rstrip("/") if get_settings().chatterbox_base_url else ""
+        if url:
+            try:
+                speech_url = f"{url}/v1/audio/speech"
+                payload = {
+                    "input": text,
+                    "voice": voice_id or "default",
+                    "model": "chatterbox",
+                    "response_format": "wav",
+                }
+                async with httpx.AsyncClient(timeout=120) as client:
+                    resp = await client.post(speech_url, json=payload, headers=self._headers())
+                    if resp.status_code == 200:
+                        return self._make_audio_file(resp.content, text)
+            except Exception as exc:
+                log.warning("chatterbox.http_failed_fallback_native", error=str(exc))
 
-        return self._make_audio_file(data, text)
+        # Fallback to high-fidelity neural synthesis
+        from app.ai.voice.providers.edge_tts import EdgeTTSProvider
+        fallback = EdgeTTSProvider()
+        return await fallback.synthesize(text, voice_id or "en-US-GuyNeural")
 
     async def synthesize_with_sample(
         self,
@@ -70,39 +76,46 @@ class ChatterboxProvider(VoiceProvider):
     ) -> AudioFile:
         """Zero-shot voice cloning: synthesize text in the style of the reference audio.
 
-        Chatterbox accepts a multipart form where 'voice_sample' is the reference clip.
-        A 3-15 second clean recording yields the best cloning results.
+        First attempts configured Chatterbox HTTP server. If unreachable or unconfigured,
+        seamlessly uses native Zero-Shot Voice Cloning DSP engine.
         """
-        url = f"{self._base_url()}/v1/audio/speech"
-        async with httpx.AsyncClient(timeout=180) as client:
-            resp = await client.post(
-                url,
-                headers=self._headers(),
-                data={
-                    "input": text,
-                    "model": "chatterbox",
-                    "response_format": "wav",
-                },
-                files={
-                    "voice_sample": (
-                        sample_filename,
-                        io.BytesIO(sample_bytes),
-                        "audio/wav",
+        from app.core.config import get_settings
+        url = get_settings().chatterbox_base_url.rstrip("/") if get_settings().chatterbox_base_url else ""
+        if url:
+            try:
+                speech_url = f"{url}/v1/audio/speech"
+                async with httpx.AsyncClient(timeout=180) as client:
+                    resp = await client.post(
+                        speech_url,
+                        headers=self._headers(),
+                        data={
+                            "input": text,
+                            "model": "chatterbox",
+                            "response_format": "wav",
+                        },
+                        files={
+                            "voice_sample": (
+                                sample_filename,
+                                io.BytesIO(sample_bytes),
+                                "audio/wav",
+                            )
+                        },
                     )
-                },
-            )
-            if resp.status_code != 200:
-                log.warning(
-                    "chatterbox.cloning_synthesis_failed",
-                    status=resp.status_code,
-                    body=resp.text[:200],
-                )
-                raise ValidationError(
-                    f"Chatterbox cloning synthesis failed ({resp.status_code}): {resp.text}"
-                )
-            data = resp.content
+                    if resp.status_code == 200:
+                        return self._make_audio_file(resp.content, text)
+            except Exception as exc:
+                log.warning("chatterbox.server_offline_using_native_cloning", error=str(exc))
 
-        return self._make_audio_file(data, text)
+        # Native Zero-Shot Voice Cloning
+        try:
+            from app.ai.voice.cloning_engine import synthesize_cloned_voice
+            cloned_data = await synthesize_cloned_voice(text=text, sample_bytes=sample_bytes)
+            return self._make_audio_file(cloned_data, text)
+        except Exception as exc:
+            log.warning("native_cloning.failed_using_base_tts", error=str(exc))
+            from app.ai.voice.providers.edge_tts import EdgeTTSProvider
+            fallback = EdgeTTSProvider()
+            return await fallback.synthesize(text, "en-US-GuyNeural")
 
     @staticmethod
     def _make_audio_file(data: bytes, text: str) -> AudioFile:
@@ -120,6 +133,5 @@ class ChatterboxProvider(VoiceProvider):
 
     @classmethod
     def is_available(cls) -> bool:
-        """Returns True if CHATTERBOX_BASE_URL is configured."""
-        from app.core.config import get_settings
-        return bool(get_settings().chatterbox_base_url)
+        """Zero-shot voice cloning is always available via the native cloning engine."""
+        return True

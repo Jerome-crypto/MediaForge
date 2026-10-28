@@ -86,6 +86,7 @@ async def test_publish_post_success() -> None:
         status=PublicationStatus.PUBLISHED.value,
     )
     social_repo.create_publication.return_value = mock_pub
+    social_repo.get_publication_by_id.return_value = mock_pub
 
     req = PublishPostRequest(
         project_id=project_id,

@@ -101,8 +101,8 @@ class NarrationService:
         gender: str = "Male",
         description: str = "Cloned custom voice sample",
     ) -> VoiceResponse:
-        import logging
-        _log = logging.getLogger("mediaforge.voice")
+        from app.core.logging import get_logger
+        _log = get_logger("mediaforge.voice")
         settings = get_settings()
         voice_id = uuid.uuid4()
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "wav"
@@ -231,13 +231,24 @@ class NarrationService:
                     generated_content_id=payload.generated_content_id,
                     job_type=job_type,
                 )
+                dispatched = False
                 try:
                     enqueue_narration_generation(
                         str(pending.id),
                         payload.output_formats,
                     )
+                    dispatched = True
                 except Exception:
-                    pass  # In dev without Redis, pending record created cleanly
+                    pass
+
+                from app.core.config import get_settings
+                if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+                    from app.services.narration_runner import NarrationRunner
+                    runner = NarrationRunner()
+                    import asyncio
+                    asyncio.create_task(
+                        asyncio.to_thread(runner.run_generation, str(pending.id), output_formats=payload.output_formats)
+                    )
                 return GenerateNarrationResponse(item=self._to_response(pending), enqueued=True)
             except Exception:
                 pass  # Fallback to direct inline synthesis
@@ -335,6 +346,56 @@ class NarrationService:
             return extract_generated_content_text(content), NarrationJobType.NARRATION_GENERATION.value
 
         raise ValidationError(f"unsupported source_type: {source}")
+
+    async def delete_voice(self, voice_id: uuid.UUID) -> None:
+        """Permanently delete a custom voice and its stored sample."""
+        voice = await self._voices.get_by_id(voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+        # Remove stored sample from MinIO (best-effort, non-fatal)
+        if voice.sample_path:
+            try:
+                from app.storage.minio import delete_object
+                delete_object(VOICES_BUCKET, voice.sample_path)
+            except Exception:
+                pass
+        await self._voices.delete(voice_id)
+
+    async def narrate_text_quick(
+        self,
+        voice_id: uuid.UUID,
+        text: str,
+    ) -> tuple[bytes, str]:
+        """Synthesize arbitrary text with the given voice; return raw audio bytes + MIME type.
+
+        This does not create a Narration record — it is purely a real-time preview/test.
+        """
+        voice = await self._voices.get_by_id(voice_id)
+        if voice is None:
+            raise NotFoundError("voice not found")
+        if not text or not text.strip():
+            raise ValidationError("text must not be empty")
+        text = text.strip()[:2000]  # Hard cap to prevent abuse
+
+        from app.ai.voice.providers import get_voice_provider
+        provider = get_voice_provider(voice.engine)
+        from app.ai.voice.providers.chatterbox import ChatterboxProvider
+        try:
+            if isinstance(provider, ChatterboxProvider) and voice.sample_path:
+                try:
+                    sample_bytes = get_object(VOICES_BUCKET, voice.sample_path)
+                    filename = voice.sample_path.rsplit("/", 1)[-1]
+                    audio = await provider.synthesize_with_sample(text, sample_bytes, filename)
+                except Exception:
+                    audio = await provider.synthesize(text, voice.engine_voice_id)
+            else:
+                audio = await provider.synthesize(text, voice.engine_voice_id)
+        except ValidationError:
+            # If the target neural engine is not installed locally, fall back to Edge TTS
+            from app.ai.voice.providers.edge_tts import EdgeTTSProvider
+            fallback_voice = "en-US-GuyNeural" if voice.gender == "male" else "en-US-JennyNeural"
+            audio = await EdgeTTSProvider().synthesize(text, fallback_voice)
+        return audio.data, audio.content_type
 
     @staticmethod
     def _validate_style(style: str) -> None:

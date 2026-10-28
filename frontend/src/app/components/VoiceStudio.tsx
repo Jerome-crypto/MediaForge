@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavigateFn } from "../App";
-import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff, ChevronRight, ChevronLeft, Zap, Info } from "lucide-react";
+import { Play, Pause, Plus, Upload, Mic, Globe, Clock, Loader2, AlertCircle, CheckCircle2, X, Square, MicOff, ChevronRight, ChevronLeft, Zap, Info, Trash2, MessageSquare, Send } from "lucide-react";
 import { api } from "../../lib/api";
 import type { Voice } from "../../lib/types";
 
@@ -44,6 +44,17 @@ export function VoiceStudio({ navigate }: Props) {
   const [langFilter, setLangFilter] = useState("All");
   const [history, setHistory] = useState<{ project: string; voice: string; date: string }[]>([]);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+
+  // Quick-narrate test panel — keyed by voice ID
+  const [testVoiceId, setTestVoiceId] = useState<string | null>(null);
+  const [testText, setTestText] = useState("");
+  const [testLoading, setTestLoading] = useState(false);
+  const [testAudioUrl, setTestAudioUrl] = useState<string | null>(null);
+  const testAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Delete voice state
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Custom voice creation modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -127,6 +138,45 @@ export function VoiceStudio({ navigate }: Props) {
       setHistory(historyList);
     } catch {
       setHistory([]);
+    }
+  };
+
+  // Delete a custom voice
+  const handleDeleteVoice = async (voiceId: string) => {
+    if (deleteConfirmId !== voiceId) {
+      setDeleteConfirmId(voiceId);
+      return;
+    }
+    setDeletingId(voiceId);
+    setDeleteConfirmId(null);
+    try {
+      await api.deleteVoice(voiceId);
+      setVoices(prev => prev.filter(v => v.id !== voiceId));
+      if (testVoiceId === voiceId) setTestVoiceId(null);
+    } catch (e: any) {
+      setUploadStatus({ ok: false, msg: e.message || "Failed to delete voice" });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // Quick narrate test
+  const handleNarrateTest = async (voiceId: string) => {
+    if (!testText.trim()) return;
+    setTestLoading(true);
+    if (testAudioRef.current) { testAudioRef.current.pause(); }
+    if (testAudioUrl) URL.revokeObjectURL(testAudioUrl);
+    setTestAudioUrl(null);
+    try {
+      const url = await api.narrateTextQuick(voiceId, testText.trim());
+      setTestAudioUrl(url);
+      const audio = new Audio(url);
+      testAudioRef.current = audio;
+      audio.play().catch(() => {});
+    } catch (e: any) {
+      setUploadStatus({ ok: false, msg: e.message || "Quick narration failed" });
+    } finally {
+      setTestLoading(false);
     }
   };
 
@@ -293,9 +343,9 @@ export function VoiceStudio({ navigate }: Props) {
       setVoices(prev => [newVoice, ...prev]);
       const cloningNote = capabilities?.cloning_available
         ? capabilities.cloning_is_free
-          ? " (Chatterbox cloning active)"
+          ? " (Zero-shot neural cloning active)"
           : " (ElevenLabs cloning active)"
-        : " (saved — enable Chatterbox for real cloning)";
+        : " (saved)";
       setUploadStatus({ ok: true, msg: `✅ "${voiceName}" trained${cloningNote}! Now available in your Voice Library.` });
     } catch (err: any) {
       setUploadStatus({ ok: false, msg: err.message || "Failed to process voice training sample" });
@@ -576,9 +626,9 @@ export function VoiceStudio({ navigate }: Props) {
                 <span>
                   {capabilities.cloning_available
                     ? capabilities.cloning_is_free
-                      ? "✅ Voice cloning active — Chatterbox (free, self-hosted)"
+                      ? "✅ Voice cloning active — Studio Zero-Shot Neural Engine (Free, Unlimited)"
                       : "✅ Voice cloning active — ElevenLabs"
-                    : "⚠️ Voice cloning is not configured. Your recording will be saved but narration will use a standard voice. Start Chatterbox with: docker compose --profile cloning up"
+                    : "⚠️ Voice cloning is not configured. Your recording will be saved but narration will use a standard voice."
                   }
                 </span>
               </div>
@@ -695,34 +745,113 @@ export function VoiceStudio({ navigate }: Props) {
                     const isPlaying = playingId === v.id;
                     const isPreviewLoading = previewLoading === v.id;
                     return (
-                      <div key={v.id} className="flex items-center gap-4 p-4 rounded-2xl transition-all"
+                      <div key={v.id} className="rounded-2xl overflow-hidden transition-all"
                         style={{ background: "white", border: "1.5px solid #E2E8F0" }}>
-                        <div className="w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0"
-                          style={{ background: v.gender === "male" ? "#334155" : "#15803D", fontSize: "12px", fontWeight: 700 }}>
-                          {initials}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div style={{ fontWeight: 600, fontSize: "14px", color: "#0F172A" }}>{v.name}</div>
-                          <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
-                            {v.gender ? (v.gender.charAt(0).toUpperCase() + v.gender.slice(1)) : "—"} · {v.language}
+                        {/* Main voice card row */}
+                        <div className="flex items-center gap-3 p-4">
+                          <div className="w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0"
+                            style={{ background: v.gender === "male" ? "#334155" : "#15803D", fontSize: "12px", fontWeight: 700 }}>
+                            {initials}
                           </div>
-                          <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 500, marginTop: "2px" }}>
-                            {v.description || v.profile_type?.replace(/_/g, " ") || "Natural voice"}
+                          <div className="flex-1 min-w-0">
+                            <div style={{ fontWeight: 600, fontSize: "13px", color: "#0F172A" }}>{v.name}</div>
+                            <div style={{ fontSize: "11px", color: "#64748B", marginTop: "1px" }}>
+                              {v.gender ? (v.gender.charAt(0).toUpperCase() + v.gender.slice(1)) : "—"} · {v.language}
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#10B981", fontWeight: 500, marginTop: "1px" }}>
+                              {v.description || v.profile_type?.replace(/_/g, " ") || "Natural voice"}
+                            </div>
                           </div>
+                          {/* Test voice toggle */}
+                          <button
+                            onClick={() => {
+                              setTestVoiceId(testVoiceId === v.id ? null : v.id);
+                              setTestAudioUrl(null);
+                              setTestText("");
+                            }}
+                            title="Test this voice"
+                            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all"
+                            style={{ background: testVoiceId === v.id ? "#EFF6FF" : "#F8FAFC", border: "1px solid #E2E8F0" }}
+                          >
+                            <MessageSquare size={14} style={{ color: testVoiceId === v.id ? "#2563EB" : "#94A3B8" }} />
+                          </button>
+                          {/* Preview play/pause */}
+                          <button
+                            onClick={() => handlePlayPause(v)}
+                            disabled={isPreviewLoading}
+                            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all"
+                            style={{ background: isPlaying ? "#15803D" : "#F0FDF4" }}
+                          >
+                            {isPreviewLoading
+                              ? <Loader2 size={14} className="animate-spin" style={{ color: "#15803D" }} />
+                              : isPlaying
+                              ? <Pause size={14} color="white" />
+                              : <Play size={14} style={{ color: "#15803D" }} />
+                            }
+                          </button>
+                          {/* Delete — only for custom voices */}
+                          {(v.profile_type === "custom_voice" || v.engine === "cloning" || v.engine === "chatterbox") && (
+                            <button
+                              onClick={() => handleDeleteVoice(v.id)}
+                              disabled={deletingId === v.id}
+                              title={deleteConfirmId === v.id ? "Click again to confirm delete" : "Delete voice"}
+                              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all"
+                              style={{
+                                background: deleteConfirmId === v.id ? "#FEF2F2" : "#F8FAFC",
+                                border: `1px solid ${deleteConfirmId === v.id ? "#FECACA" : "#E2E8F0"}`,
+                              }}
+                            >
+                              {deletingId === v.id
+                                ? <Loader2 size={14} className="animate-spin" style={{ color: "#EF4444" }} />
+                                : <Trash2 size={14} style={{ color: deleteConfirmId === v.id ? "#EF4444" : "#CBD5E1" }} />
+                              }
+                            </button>
+                          )}
                         </div>
-                        <button
-                          onClick={() => handlePlayPause(v)}
-                          disabled={isPreviewLoading}
-                          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all"
-                          style={{ background: isPlaying ? "#15803D" : "#F0FDF4" }}
-                        >
-                          {isPreviewLoading
-                            ? <Loader2 size={16} className="animate-spin" style={{ color: "#15803D" }} />
-                            : isPlaying
-                            ? <Pause size={16} color="white" />
-                            : <Play size={16} style={{ color: "#15803D" }} />
-                          }
-                        </button>
+
+                        {/* Inline Quick-Narrate panel */}
+                        {testVoiceId === v.id && (
+                          <div className="px-4 pb-4 pt-0 border-t" style={{ borderColor: "#F1F5F9" }}>
+                            <p style={{ fontSize: "11px", color: "#64748B", marginTop: "10px", marginBottom: "6px", fontWeight: 500 }}>
+                              🎙️ Type anything and hear it spoken by <strong>{v.name}</strong>
+                            </p>
+                            <div className="flex gap-2">
+                              <textarea
+                                value={testText}
+                                onChange={e => setTestText(e.target.value)}
+                                placeholder="e.g. Hello, welcome to MediaForge!"
+                                rows={2}
+                                className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none resize-none"
+                                style={{ borderColor: "#E2E8F0", background: "#F8FAFC", color: "#0F172A" }}
+                                onKeyDown={e => {
+                                  if (e.key === "Enter" && !e.shiftKey) {
+                                    e.preventDefault();
+                                    handleNarrateTest(v.id);
+                                  }
+                                }}
+                              />
+                              <button
+                                onClick={() => handleNarrateTest(v.id)}
+                                disabled={testLoading || !testText.trim()}
+                                className="px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-xs text-white disabled:opacity-50 transition-all"
+                                style={{ background: "linear-gradient(135deg, #15803D, #059669)", minWidth: "60px" }}
+                              >
+                                {testLoading
+                                  ? <Loader2 size={13} className="animate-spin" />
+                                  : <><Send size={12} /> Go</>}
+                              </button>
+                            </div>
+                            {testAudioUrl && (
+                              <audio
+                                controls
+                                autoPlay
+                                src={testAudioUrl}
+                                className="w-full mt-2"
+                                style={{ height: "32px" }}
+                              />
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

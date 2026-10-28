@@ -43,11 +43,27 @@ class PodcastService:
     async def generate(
         self, owner_id: uuid.UUID, payload: GeneratePodcastRequest
     ) -> GeneratePodcastResponse:
-        knowledge = await self._knowledge.get_by_id_for_owner(payload.knowledge_record_id, owner_id)
-        if knowledge is None:
-            raise NotFoundError("knowledge record not found")
-        if knowledge.status != KnowledgeStatus.COMPLETED.value:
-            raise ValidationError("knowledge record is not ready for podcast generation")
+        knowledge = None
+        project_id: uuid.UUID | None = payload.project_id
+
+        # Resolve knowledge record if provided
+        if payload.knowledge_record_id:
+            knowledge = await self._knowledge.get_by_id_for_owner(payload.knowledge_record_id, owner_id)
+            if knowledge is None:
+                raise NotFoundError("knowledge record not found")
+            if knowledge.status != KnowledgeStatus.COMPLETED.value:
+                raise ValidationError("knowledge record is not ready for podcast generation")
+            project_id = project_id or knowledge.project_id
+
+        # If no knowledge record, fall back to project-first generation
+        if knowledge is None and project_id is None:
+            raise ValidationError(
+                "Either a completed knowledge_record_id or a valid project_id must be provided."
+            )
+
+        # Resolve project_id from knowledge if not explicitly supplied
+        if knowledge is not None and project_id is None:
+            project_id = knowledge.project_id
 
         self._validate_format(payload.podcast_format)
         self._validate_audience(payload.audience)
@@ -59,36 +75,62 @@ class PodcastService:
             if story is None:
                 raise NotFoundError("story not found")
 
-        if payload.background:
-            from app.workers.jobs.podcast import enqueue_podcast_generation
+        # Build supplemental text from project context if no knowledge record
+        supplemental_text = payload.supplemental_text
+        if knowledge is None:
+            from app.repositories.project import ProjectRepository
+            project_repo = ProjectRepository(self._podcasts._session)
+            project = await project_repo.get_by_id_for_owner(project_id, owner_id)
+            if project is None:
+                raise NotFoundError("project not found")
+            extra = f"Project: {project.title}\n{project.description or ''}"
+            supplemental_text = f"{supplemental_text}\n{extra}" if supplemental_text else extra
 
+        if payload.background:
             pending = await self._podcasts.create_pending(
-                project_id=knowledge.project_id,
-                knowledge_record_id=knowledge.id,
+                project_id=project_id,
+                knowledge_record_id=knowledge.id if knowledge else None,
                 podcast_format=payload.podcast_format,
                 audience=payload.audience,
                 template_type=payload.template_type,
                 story_id=payload.story_id,
             )
-            enqueue_podcast_generation(
-                str(pending.id),
-                payload.supplemental_text,
-            )
+            dispatched = False
+            try:
+                from app.workers.jobs.podcast import enqueue_podcast_generation
+                enqueue_podcast_generation(str(pending.id), supplemental_text)
+                dispatched = True
+            except Exception:
+                pass
+
+            from app.core.config import get_settings
+            if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
+                from app.services.podcast_runner import PodcastRunner
+                import asyncio
+                asyncio.create_task(
+                    asyncio.to_thread(
+                        PodcastRunner().run_generation,
+                        str(pending.id),
+                        supplemental_text=supplemental_text,
+                    )
+                )
             return GeneratePodcastResponse(items=[self._to_response(pending)], enqueued=True)
 
-        transcript = await self._get_transcript_content(owner_id, knowledge.transcript_id)
+        transcript = None
+        if knowledge and knowledge.transcript_id:
+            transcript = await self._get_transcript_content(owner_id, knowledge.transcript_id)
         generated = self._engine.generate_episode(
             knowledge_record=knowledge,
             podcast_format=payload.podcast_format,
             audience=payload.audience,
             template_type=payload.template_type,
             transcript=transcript,
-            supplemental_text=payload.supplemental_text,
+            supplemental_text=supplemental_text,
             story=story,
         )
         record = await self._podcasts.create_pending(
-            project_id=knowledge.project_id,
-            knowledge_record_id=knowledge.id,
+            project_id=project_id,
+            knowledge_record_id=knowledge.id if knowledge else None,
             podcast_format=payload.podcast_format,
             audience=payload.audience,
             template_type=payload.template_type,

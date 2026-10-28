@@ -129,6 +129,11 @@ class VoiceRepository:
         self._session.refresh(voice)
         return voice
 
+    async def delete(self, voice_id: uuid.UUID) -> None:
+        """Hard-delete a voice record by ID."""
+        await self._session.execute(delete(Voice).where(Voice.id == voice_id))
+        await self._session.flush()
+
     async def create_custom_voice(
         self,
         name: str,

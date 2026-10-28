@@ -335,15 +335,49 @@ export const api = {
     });
   },
 
-  generateStory(projectId: string, prompt?: string): Promise<any> {
+  generateStory(
+    payload:
+      | string
+      | {
+          project_id?: string | null;
+          knowledge_record_id?: string | null;
+          story_types?: string[];
+          story_type?: string;
+          audience?: string;
+          framework_type?: string;
+          supplemental_text?: string;
+          prompt?: string;
+          background?: boolean;
+        },
+    prompt?: string
+  ): Promise<any> {
+    if (typeof payload === "string") {
+      return request("/stories/generate", {
+        method: "POST",
+        body: JSON.stringify({ project_id: payload, prompt: prompt || null }),
+      });
+    }
     return request("/stories/generate", {
       method: "POST",
-      body: JSON.stringify({ project_id: projectId, prompt: prompt || null }),
+      body: JSON.stringify({
+        project_id: payload.project_id || null,
+        knowledge_record_id: payload.knowledge_record_id || null,
+        story_type: payload.story_type || "impact_story",
+        story_types: payload.story_types || (payload.story_type ? [payload.story_type] : ["impact_story"]),
+        audience: payload.audience || "general",
+        framework_type: payload.framework_type || "heros_journey",
+        supplemental_text: payload.supplemental_text || payload.prompt || null,
+        background: payload.background ?? false,
+      }),
     });
   },
 
   listProjectStories(projectId: string): Promise<{ items: any[]; total: number }> {
     return request(`/stories/project/${projectId}`);
+  },
+
+  listStories(projectId: string): Promise<{ items: any[]; total: number }> {
+    return this.listProjectStories(projectId);
   },
 
   updateProject(projectId: string, data: { title?: string; description?: string; status?: string }): Promise<import("./types").Project> {
@@ -435,6 +469,45 @@ export const api = {
       }),
     });
   },
+
+  generateClips(
+    projectId: string,
+    options?: {
+      assetId?: string;
+      preset?: string;
+      maxClips?: number;
+      minDurationS?: number;
+      maxDurationS?: number;
+    }
+  ): Promise<{
+    clips: Array<{
+      asset_id: string;
+      file_name: string;
+      title: string;
+      reason: string;
+      start_seconds: number;
+      end_seconds: number;
+      duration_seconds: number;
+      download_url: string;
+      file_size: number;
+      aspect_ratio: string;
+      captions_burned: number;
+    }>;
+    total: number;
+  }> {
+    return request("/videos/generate-clips", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: projectId,
+        asset_id: options?.assetId || null,
+        preset: options?.preset || "social_reel",
+        max_clips: options?.maxClips || 3,
+        min_duration_s: options?.minDurationS || 20,
+        max_duration_s: options?.maxDurationS || 55,
+      }),
+    });
+  },
+
 
   // ── Voices & Audio ────────────────────────────────────────────────────────
 
@@ -734,6 +807,206 @@ export const api = {
         background: payload.background ?? true,
       }),
     });
+  },
+
+  listPodcasts(projectId: string): Promise<{ items: any[]; total: number }> {
+    return request(`/podcasts/project/${projectId}`);
+  },
+
+  generatePodcast(payload: {
+    knowledge_record_id?: string | null;
+    project_id?: string | null;
+    podcast_format?: string;
+    audience?: string;
+    template_type?: string;
+    story_id?: string | null;
+    supplemental_text?: string;
+    background?: boolean;
+  }): Promise<any> {
+    return request("/podcasts/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        knowledge_record_id: payload.knowledge_record_id || null,
+        project_id: payload.project_id || null,
+        podcast_format: payload.podcast_format || "solo_host",
+        audience: payload.audience || "general",
+        template_type: payload.template_type || "educational",
+        story_id: payload.story_id || null,
+        supplemental_text: payload.supplemental_text || null,
+        background: payload.background ?? false,
+      }),
+    });
+  },
+
+  synthesizePodcastAudio(
+    podcastId: string,
+    options?: {
+      voice_overrides?: Record<string, string>;
+      include_music?: boolean;
+      music_theme?: string;
+    }
+  ): Promise<{
+    podcast_id: string;
+    narration_id: string;
+    download_url: string;
+    duration_seconds: number;
+    file_size: number;
+    status: string;
+    segments_rendered: number;
+  }> {
+    return request(`/podcasts/${podcastId}/synthesize-audio`, {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    });
+  },
+
+  generateThumbnail(
+    projectId: string,
+    payload: {
+      asset_id?: string | null;
+      title: string;
+      subtitle?: string | null;
+      badge_text?: string | null;
+      aspect_ratio?: "16:9" | "9:16" | "1:1";
+      style?: "bold_yellow" | "clean_white" | "neon_cyber" | "minimal_dark";
+      timestamp_seconds?: number | null;
+    }
+  ): Promise<{
+    asset_id: string;
+    project_id: string;
+    download_url: string;
+    aspect_ratio: string;
+    width: number;
+    height: number;
+    file_size: number;
+    title: string;
+    file_name: string;
+  }> {
+    return request(`/projects/${projectId}/generate-thumbnail`, {
+      method: "POST",
+      body: JSON.stringify({ ...payload, project_id: projectId }),
+    });
+  },
+
+  translateContent(
+    contentId: string,
+    payload: {
+      target_language: string;
+      style?: string | null;
+      custom_instructions?: string | null;
+    }
+  ): Promise<{
+    id: string;
+    generated_content_id: string;
+    target_language: string;
+    language_name: string;
+    original_text: string;
+    translated_text: string;
+    word_count: number;
+  }> {
+    return request(`/content/${contentId}/translate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  translateText(
+    payload: {
+      text: string;
+      target_language: string;
+      content_type?: string;
+      project_id?: string | null;
+    }
+  ): Promise<{
+    target_language: string;
+    language_name: string;
+    original_text: string;
+    translated_text: string;
+    word_count: number;
+  }> {
+    return request(`/content/translate-text`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getBrandProfile(): Promise<{
+    id: string;
+    user_id: string;
+    name: string;
+    tagline?: string | null;
+    tone_of_voice: string;
+    primary_color: string;
+    secondary_color: string;
+    hashtags?: string | null;
+    guidelines?: string | null;
+    intro_text?: string | null;
+    outro_text?: string | null;
+    logo_storage_path?: string | null;
+    logo_url?: string | null;
+    is_default: boolean;
+  }> {
+    return request("/brands/me");
+  },
+
+  updateBrandProfile(payload: {
+    name?: string;
+    tagline?: string | null;
+    tone_of_voice?: string;
+    primary_color?: string;
+    secondary_color?: string;
+    hashtags?: string | null;
+    guidelines?: string | null;
+    intro_text?: string | null;
+    outro_text?: string | null;
+  }): Promise<{
+    id: string;
+    user_id: string;
+    name: string;
+    tagline?: string | null;
+    tone_of_voice: string;
+    primary_color: string;
+    secondary_color: string;
+    hashtags?: string | null;
+    guidelines?: string | null;
+    intro_text?: string | null;
+    outro_text?: string | null;
+    logo_storage_path?: string | null;
+    logo_url?: string | null;
+    is_default: boolean;
+  }> {
+    return request("/brands/me", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
+
+
+
+  deleteVoice(voiceId: string): Promise<void> {
+    return request(`/voices/${voiceId}`, { method: "DELETE" });
+  },
+
+  /**
+   * Instantly synthesize arbitrary text with a given voice.
+   * Returns a Blob URL usable by an <audio> element for in-app playback.
+   */
+  async narrateTextQuick(voiceId: string, text: string): Promise<string> {
+    const token = getAccessToken();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/voices/${voiceId}/narrate-text`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, body.detail || "Narration failed");
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
   },
 
   getToken(): string | null {

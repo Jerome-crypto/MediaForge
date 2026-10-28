@@ -17,4 +17,6 @@ _PUBLISHERS: dict[str, BaseSocialPublisher] = {
 
 
 def get_social_publisher(platform: str) -> BaseSocialPublisher | None:
+    if not isinstance(platform, str):
+        return None
     return _PUBLISHERS.get(platform.lower().strip())

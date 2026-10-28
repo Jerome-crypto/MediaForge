@@ -86,6 +86,7 @@ def test_audio_pipeline_end_to_end():
         patch("app.services.pipeline_runner.sync_session_scope", scope),
         patch("app.services.pipeline_runner.get_object", return_value=b"audio-bytes"),
         patch("app.services.pipeline_runner.put_object"),
+        patch("app.services.pipeline_runner.download_file"),
         patch("app.services.pipeline_runner.WhisperService.transcribe", return_value=transcription),
         patch("app.workers.jobs.knowledge.knowledge_generation_job.send"),
         patch(

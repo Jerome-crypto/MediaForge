@@ -73,6 +73,7 @@ class Settings(BaseSettings):
 
     # ---- Redis / Dramatiq ----
     redis_url: str = "redis://localhost:6379/0"
+    worker_sync_fallback: bool = True
 
     # ---- MinIO ----
     minio_endpoint: str = "localhost:9000"

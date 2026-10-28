@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     assets,
     auth,
+    brands,
     content,
     intelligence,
     knowledge,
@@ -20,11 +21,13 @@ from app.api.v1 import (
     voices,
     settings,
     social,
+    storage,
     templates,
 )
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
+api_router.include_router(brands.router)
 api_router.include_router(projects.router)
 api_router.include_router(assets.router)
 api_router.include_router(transcripts.router)
@@ -41,3 +44,4 @@ api_router.include_router(settings.router)
 api_router.include_router(social.router)
 api_router.include_router(templates.router)
 api_router.include_router(notifications.router)
+api_router.include_router(storage.router)

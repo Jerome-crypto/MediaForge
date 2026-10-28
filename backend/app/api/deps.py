@@ -181,6 +181,32 @@ def get_podcast_service(
     return PodcastService(podcast_repo, knowledge_repo, transcript_repo, story_repo)
 
 
+def get_podcast_audio_service(
+    podcast_repo: Annotated[PodcastRepository, Depends(get_podcast_repository)],
+) -> "PodcastAudioService":
+    from app.services.podcast_audio_service import PodcastAudioService
+    return PodcastAudioService(podcast_repo)
+
+
+def get_thumbnail_service() -> "ThumbnailService":
+    from app.services.thumbnail_service import ThumbnailService
+    return ThumbnailService()
+
+
+def get_translation_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> "TranslationService":
+    from app.services.translation_service import TranslationService
+    return TranslationService(session)
+
+
+def get_brand_service(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> "BrandService":
+    from app.services.brand_service import BrandService
+    return BrandService(session)
+
+
 def get_voice_repository(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> VoiceRepository:

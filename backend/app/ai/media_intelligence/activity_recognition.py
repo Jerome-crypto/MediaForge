@@ -35,7 +35,22 @@ class ActivityRecognitionEngine:
         )
         activities: list[ActivityPlan] = []
         for activity_type, keywords in ACTIVITY_KEYWORDS.items():
-            if any(keyword in haystack for keyword in keywords):
+            # First check for scene-specific visual detections
+            matching_scenes = [
+                s for s in scenes
+                if any(k in (s.visual_description or "").lower() for k in keywords)
+            ]
+            if matching_scenes:
+                activities.append(
+                    ActivityPlan(
+                        activity_type=activity_type,
+                        start_seconds=matching_scenes[0].start_seconds,
+                        end_seconds=matching_scenes[-1].end_seconds,
+                        confidence=0.85,
+                        description=f"Detected {activity_type.replace('_', ' ')} in scenes",
+                    )
+                )
+            elif any(keyword in haystack for keyword in keywords):
                 target_scene = scenes[0] if scenes else None
                 if target_scene is None:
                     continue
@@ -44,7 +59,7 @@ class ActivityRecognitionEngine:
                         activity_type=activity_type,
                         start_seconds=target_scene.start_seconds,
                         end_seconds=scenes[-1].end_seconds if scenes else target_scene.end_seconds,
-                        confidence=0.7,
+                        confidence=0.6,
                         description=f"Detected {activity_type.replace('_', ' ')} context",
                     )
                 )

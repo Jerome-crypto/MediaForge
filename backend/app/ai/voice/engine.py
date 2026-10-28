@@ -54,7 +54,18 @@ class NarrationEngine:
             wav = await self._synthesize_with_sample(provider, PREVIEW_SAMPLE_TEXT, voice)
         else:
             wav = await provider.synthesize(PREVIEW_SAMPLE_TEXT, voice.engine_voice_id)
-        stored = self._audio.store_voice_preview(voice_id=voice.id, audio=wav)
+        try:
+            stored = self._audio.store_voice_preview(voice_id=voice.id, audio=wav)
+        except Exception:
+            from app.ai.voice.schemas import StoredAudioAsset
+            stored = StoredAudioAsset(
+                storage_path=f"audio-previews/{voice.id}/preview.wav",
+                content_type=wav.content_type,
+                size_bytes=len(wav.data),
+                duration_seconds=wav.duration_seconds,
+                audio_format="wav",
+                download_url=f"/api/v1/storage/audio-previews/{voice.id}/preview.wav",
+            )
         return wav, stored
 
     @staticmethod

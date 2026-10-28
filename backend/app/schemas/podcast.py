@@ -74,7 +74,8 @@ class PodcastListResponse(SchemaBase):
 
 
 class GeneratePodcastRequest(SchemaBase):
-    knowledge_record_id: uuid.UUID
+    knowledge_record_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
     story_id: uuid.UUID | None = None
     podcast_format: str = "interview_podcast"
     audience: str = "general_audience"
@@ -93,3 +94,23 @@ class RegeneratePodcastRequest(SchemaBase):
     audience: str | None = None
     podcast_format: str | None = None
     template_type: str | None = None
+
+
+class GeneratePodcastAudioRequest(SchemaBase):
+    """Request to synthesize a podcast script into a multi-voice audio episode."""
+    podcast_id: uuid.UUID
+    voice_overrides: dict[str, str] | None = Field(
+        default=None,
+        description="Optional speaker→voice_id overrides, e.g. {'host 1': 'en-US-GuyNeural'}",
+    )
+
+
+class PodcastAudioResponse(SchemaBase):
+    """Response containing the synthesized podcast audio episode info."""
+    podcast_id: uuid.UUID
+    storage_path: str
+    download_url: str
+    duration_seconds: float
+    file_size: int
+    format: str = "mp3"
+    segments_rendered: int = 0
