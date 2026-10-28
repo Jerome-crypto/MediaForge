@@ -56,22 +56,40 @@ class VideoEditService:
     async def start_edit(
         self, user_id: uuid.UUID, req: VideoEditRequest
     ) -> VideoEditJobResponse:
-        # Validate asset belongs to user
-        asset = await self._assets.get_by_id(req.asset_id)
-        if asset is None:
-            raise NotFoundError("asset not found")
-        if str(asset.file_type) not in ("video", AssetType.VIDEO.value):
-            raise ValueError("only video assets can be AI-edited")
+        # Determine primary asset and all clip IDs
+        asset_ids = req.asset_ids or ([req.asset_id] if req.asset_id else [])
+        if not asset_ids:
+            raise ValidationError("At least one video asset must be provided for AI editing")
+
+        primary_asset_id = asset_ids[0]
+        primary_asset = await self._assets.get_by_id(primary_asset_id)
+        if primary_asset is None:
+            raise NotFoundError("primary asset not found")
+        if str(primary_asset.file_type) not in ("video", AssetType.VIDEO.value):
+            raise ValidationError("only video assets can be AI-edited")
+
+        # Validate remaining clips if multiple provided
+        for aid in asset_ids[1:]:
+            a = await self._assets.get_by_id(aid)
+            if a is None:
+                raise NotFoundError(f"clip asset {aid} not found")
+            if str(a.file_type) not in ("video", AssetType.VIDEO.value):
+                raise ValidationError(f"asset {aid} is not a video")
 
         import json
-        # Serialize motion graphics config if provided
-        motion_graphics_json: str | None = None
-        if req.motion_graphics:
-            motion_graphics_json = req.motion_graphics.model_dump_json()
+        # Pack multi-clip sequence, custom caption style, music volume, retake pruning, and motion graphics
+        metadata_payload = {
+            "asset_ids": [str(a) for a in asset_ids],
+            "caption_style": req.caption_style,
+            "music_volume": req.music_volume,
+            "prune_retakes": req.prune_retakes,
+            "motion_graphics": req.motion_graphics.model_dump() if req.motion_graphics else None,
+        }
+        motion_graphics_json = json.dumps(metadata_payload)
 
         # Create job record
         job = await self._edit.create(
-            asset_id=req.asset_id,
+            asset_id=primary_asset_id,
             user_id=user_id,
             preset=req.preset,
             remove_silences=req.remove_silences,
@@ -95,7 +113,7 @@ class VideoEditService:
         if not dispatched or getattr(get_settings(), "worker_sync_fallback", True):
             asyncio.create_task(asyncio.to_thread(run_edit_job_sync, str(job.id)))
 
-        log.info("video_edit.queued", job_id=str(job.id), preset=req.preset)
+        log.info("video_edit.queued", job_id=str(job.id), preset=req.preset, clips=len(asset_ids))
         return self._to_response(job, download_url=None)
 
     # ── Get job status ─────────────────────────────────────────────────────────
@@ -121,6 +139,18 @@ class VideoEditService:
     @staticmethod
     def _to_response(job: object, download_url: str | None) -> VideoEditJobResponse:
         from datetime import datetime, timezone
+        import json
+
+        retakes_pruned = 0
+        mg_json = getattr(job, "motion_graphics_json", None)
+        if mg_json:
+            try:
+                meta = json.loads(mg_json)
+                if isinstance(meta, dict):
+                    retakes_pruned = int(meta.get("retakes_pruned", 0))
+            except Exception:
+                pass
+
         return VideoEditJobResponse(
             job_id=job.id,
             status=job.status,
@@ -130,6 +160,7 @@ class VideoEditService:
             download_url=download_url,
             processing_seconds=job.processing_seconds,
             silences_removed=job.silences_removed,
+            retakes_pruned=retakes_pruned,
             captions_generated=job.captions_generated,
             error_message=job.error_message,
             created_at=job.created_at if job.created_at else datetime.now(timezone.utc),
@@ -204,21 +235,61 @@ def run_edit_job_sync(job_id: str) -> None:
         motion_graphics_json_raw = job.motion_graphics_json
         music_mood = job.music_mood
 
-        # Look up Whisper transcript segments for burning captions
-        whisper_segments: list[dict] | None = None
-        transcript = session.execute(
-            sa_select(Transcript).where(Transcript.asset_id == asset.id)
-        ).scalars().first()
-
-        if transcript and transcript.json_storage_path:
+        # Unpack metadata payload (multi-clip asset_ids, caption style, music volume, motion graphics)
+        raw_meta: dict = {}
+        if motion_graphics_json_raw:
             try:
-                raw_json = get_object(TRANSCRIPTS_BUCKET, transcript.json_storage_path)
-                data = json.loads(raw_json.decode("utf-8"))
-                whisper_segments = data.get("segments")
-                if whisper_segments:
-                    log.info("video_edit.whisper_segments_loaded", count=len(whisper_segments))
-            except Exception as exc:
-                log.warning("video_edit.whisper_segments_fetch_failed", error=str(exc))
+                parsed = json.loads(motion_graphics_json_raw)
+                if isinstance(parsed, dict):
+                    raw_meta = parsed
+            except Exception:
+                raw_meta = {}
+
+        if "asset_ids" in raw_meta:
+            clip_id_strs = raw_meta.get("asset_ids") or [str(asset.id)]
+            caption_style_name = raw_meta.get("caption_style")
+            music_volume = float(raw_meta.get("music_volume") or 0.38)
+            prune_retakes = bool(raw_meta.get("prune_retakes", True))
+            mg_dict = raw_meta.get("motion_graphics")
+        else:
+            clip_id_strs = [str(asset.id)]
+            caption_style_name = None
+            music_volume = 0.38
+            prune_retakes = True
+            mg_dict = raw_meta if raw_meta else None
+
+        # Fetch all clip records in exact requested order
+        clip_records: list[tuple[str, str]] = []  # (storage_path, file_name)
+        for c_id_str in clip_id_strs:
+            try:
+                c_uuid = uuid.UUID(c_id_str)
+                c_asset = session.execute(
+                    sa_select(Asset).where(Asset.id == c_uuid)
+                ).scalar_one_or_none()
+                if c_asset:
+                    clip_records.append((c_asset.storage_path, c_asset.file_name))
+            except Exception as c_err:
+                log.warning("video_edit.clip_lookup_failed", clip_id=c_id_str, error=str(c_err))
+
+        if not clip_records:
+            clip_records = [(storage_key, file_name)]
+
+        # Look up Whisper transcript segments for burning captions (only if single clip)
+        whisper_segments: list[dict] | None = None
+        if len(clip_records) == 1:
+            transcript = session.execute(
+                sa_select(Transcript).where(Transcript.asset_id == asset.id)
+            ).scalars().first()
+
+            if transcript and transcript.json_storage_path:
+                try:
+                    raw_json = get_object(TRANSCRIPTS_BUCKET, transcript.json_storage_path)
+                    data = json.loads(raw_json.decode("utf-8"))
+                    whisper_segments = data.get("segments")
+                    if whisper_segments:
+                        log.info("video_edit.whisper_segments_loaded", count=len(whisper_segments))
+                except Exception as exc:
+                    log.warning("video_edit.whisper_segments_fetch_failed", error=str(exc))
 
     try:
 
@@ -228,8 +299,70 @@ def run_edit_job_sync(job_id: str) -> None:
             src_path = work / f"source{suffix}"
             out_path = work / f"edited{suffix}"
 
-            # Stream download to disk — avoids loading hundreds of MBs into RAM
-            download_file(UPLOADS_BUCKET, storage_key, src_path)
+            if len(clip_records) == 1:
+                # Stream download to disk — avoids loading hundreds of MBs into RAM
+                download_file(UPLOADS_BUCKET, clip_records[0][0], src_path)
+            else:
+                # Multi-clip download and seamless normalization / concatenation
+                log.info("video_edit.multi_clip_concat_start", count=len(clip_records))
+                downloaded_clips = []
+                for idx, (c_key, c_name) in enumerate(clip_records):
+                    c_ext = Path(c_name).suffix or ".mp4"
+                    c_file = work / f"raw_clip_{idx}{c_ext}"
+                    download_file(UPLOADS_BUCKET, c_key, c_file)
+                    downloaded_clips.append(c_file)
+
+                normalized_clips = []
+                # Target dimensions based on aspect ratio
+                tw, th = (1080, 1920) if target_aspect_ratio == "9:16" else (1920, 1080)
+                vf_norm = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
+
+                for idx, c_file in enumerate(downloaded_clips):
+                    norm_path = work / f"norm_{idx}.mp4"
+                    has_a = False
+                    try:
+                        probe_res = subprocess.run([
+                            "ffprobe", "-v", "error", "-select_streams", "a:0",
+                            "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1",
+                            str(c_file)
+                        ], capture_output=True, text=True, timeout=10)
+                        has_a = bool(probe_res.stdout.strip())
+                    except Exception:
+                        has_a = False
+
+                    cmd = ["ffmpeg", "-y", "-i", str(c_file)]
+                    if not has_a:
+                        cmd.extend([
+                            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                            "-vf", vf_norm,
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                            "-c:a", "aac", "-b:a", "192k", "-shortest",
+                            str(norm_path)
+                        ])
+                    else:
+                        cmd.extend([
+                            "-vf", vf_norm,
+                            "-af", "aformat=sample_rates=44100:channel_layouts=stereo",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                            "-c:a", "aac", "-b:a", "192k",
+                            str(norm_path)
+                        ])
+                    subprocess.run(cmd, check=True, capture_output=True, timeout=300)
+                    normalized_clips.append(norm_path)
+
+                # Concatenate all normalized clips seamlessly
+                concat_list_file = work / "concat_list.txt"
+                with open(concat_list_file, "w", encoding="utf-8") as f:
+                    for nc in normalized_clips:
+                        f.write(f"file '{nc.as_posix()}'\n")
+
+                subprocess.run([
+                    "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+                    "-i", str(concat_list_file),
+                    "-c", "copy",
+                    str(src_path)
+                ], check=True, capture_output=True, timeout=300)
+                log.info("video_edit.multi_clip_concat_complete", count=len(normalized_clips))
 
             # On-the-fly transcription if transcript is not pre-cached and captions requested
             if whisper_segments is None and brand_caption_colour != "DISABLED":
@@ -340,11 +473,10 @@ def run_edit_job_sync(job_id: str) -> None:
 
             # Parse motion graphics config
             motion_graphics = None
-            if motion_graphics_json_raw:
+            if mg_dict:
                 try:
                     from app.ai.video_edit.motion_graphics import MotionGraphicsConfig
-                    mg_data = json.loads(motion_graphics_json_raw)
-                    motion_graphics = MotionGraphicsConfig(**mg_data)
+                    motion_graphics = MotionGraphicsConfig(**mg_dict)
                 except Exception as mg_err:
                     log.warning("video_edit.motion_graphics_parse_error", error=str(mg_err))
 
@@ -355,11 +487,14 @@ def run_edit_job_sync(job_id: str) -> None:
                 preset_name=preset,
                 whisper_segments=whisper_segments,
                 remove_silences=remove_silences,
+                prune_retakes=prune_retakes,
                 apply_bg_blur=apply_bg_blur,
                 target_aspect_ratio=target_aspect_ratio,
                 brand_caption_colour=brand_caption_colour,
+                caption_style_name=caption_style_name,
                 motion_graphics=motion_graphics,
                 music_mood=music_mood,
+                music_volume=music_volume,
                 output_path=out_path,
             )
 
@@ -393,6 +528,14 @@ def run_edit_job_sync(job_id: str) -> None:
             job_row.silences_removed = result.silences_removed
             job_row.captions_generated = result.captions_generated
             job_row.completed_at = datetime.now(timezone.utc)
+
+            # Persist retakes_pruned in motion_graphics_json
+            try:
+                raw_meta["retakes_pruned"] = result.retakes_pruned
+                job_row.motion_graphics_json = json.dumps(raw_meta)
+            except Exception:
+                pass
+
             session.commit()
 
         log.info(
@@ -400,6 +543,7 @@ def run_edit_job_sync(job_id: str) -> None:
             job_id=job_id,
             seconds=f"{result.processing_seconds:.1f}",
             captions=result.captions_generated,
+            retakes_pruned=result.retakes_pruned,
         )
 
     except Exception as exc:

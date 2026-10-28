@@ -58,6 +58,8 @@ class NarrationResponse(SchemaBase):
     status: str
     progress_percent: int
     error_message: str | None
+    # Flat convenience field — avoids nested lookup on the frontend
+    voice_name: str | None = None
     voice: VoiceResponse | None = None
     audio_assets: list[AudioAssetResponse] = Field(default_factory=list)
     jobs: list[NarrationJobResponse] = Field(default_factory=list)

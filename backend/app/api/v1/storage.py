@@ -12,7 +12,7 @@ from app.storage.minio import LOCAL_STORAGE_DIR, BUCKETS, get_object
 router = APIRouter(prefix="/storage", tags=["storage"])
 
 
-@router.get("/{bucket}/{key:path}")
+@router.api_route("/{bucket}/{key:path}", methods=["GET", "HEAD"])
 async def get_storage_file(bucket: str, key: str, request: Request) -> Response:
     """Stream stored files directly (used for local development fallback and audio/video preview)."""
     if bucket not in BUCKETS:
@@ -21,10 +21,10 @@ async def get_storage_file(bucket: str, key: str, request: Request) -> Response:
     clean_key = key.lstrip("/\\").replace("\\", "/")
     local_path = LOCAL_STORAGE_DIR / bucket / clean_key
 
-    if local_path.exists() and local_path.is_file():
-        mime_type, _ = mimetypes.guess_type(str(local_path))
+    def _resolve_mime(path: Path) -> str:
+        mime_type, _ = mimetypes.guess_type(str(path))
         if not mime_type:
-            ext = local_path.suffix.lower()
+            ext = path.suffix.lower()
             if ext == ".wav":
                 mime_type = "audio/wav"
             elif ext in [".mp3", ".mpeg"]:
@@ -35,17 +35,29 @@ async def get_storage_file(bucket: str, key: str, request: Request) -> Response:
                 mime_type = "audio/webm"
             else:
                 mime_type = "application/octet-stream"
+        return mime_type
+
+    if local_path.exists() and local_path.is_file():
+        mime_type = _resolve_mime(local_path)
         return FileResponse(
             path=str(local_path),
             media_type=mime_type,
             filename=local_path.name,
+            headers={"Accept-Ranges": "bytes"},
         )
 
-    # Try fetching from S3 / MinIO if present
+    # Try fetching from S3 / MinIO if present and cache locally for Range/HEAD support
     try:
         content = get_object(bucket, key)
-        mime_type, _ = mimetypes.guess_type(key) or ("application/octet-stream", None)
-        return Response(content=content, media_type=mime_type or "application/octet-stream")
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_bytes(content)
+        mime_type = _resolve_mime(local_path)
+        return FileResponse(
+            path=str(local_path),
+            media_type=mime_type,
+            filename=local_path.name,
+            headers={"Accept-Ranges": "bytes"},
+        )
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

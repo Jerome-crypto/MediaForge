@@ -328,3 +328,73 @@ class TestAIVideoEditorCommandBuilder:
         )
         assert "-an" in cmd
         assert "-c:a" not in cmd
+
+
+# ── RetakePruner ──────────────────────────────────────────────────────────────
+
+class TestRetakePruner:
+    def test_detects_verbal_cue_restart(self):
+        from app.ai.video_edit.retake_pruner import RetakePruner
+        pruner = RetakePruner(enable_llm=False)
+        segments = [
+            {"start": 0.0, "end": 4.0, "text": "Hello world, wait let me start over."},
+            {"start": 5.0, "end": 10.0, "text": "Hello world, welcome to our presentation."},
+        ]
+        res = pruner.prune(segments, video_duration=12.0)
+        assert res.pruned_takes_count == 1
+        assert len(res.pruned_ranges) == 1
+        assert res.pruned_ranges[0].start == 0.0
+        assert res.pruned_ranges[0].end == 4.0
+        assert len(res.recalibrated_segments) == 1
+        assert res.recalibrated_segments[0]["text"] == "Hello world, welcome to our presentation."
+        # Second segment remapped from 5.0 to 1.0 (since 4.0s were excised)
+        assert res.recalibrated_segments[0]["start"] == 1.0
+
+    def test_detects_repeated_sentence_prefix(self):
+        from app.ai.video_edit.retake_pruner import RetakePruner
+        pruner = RetakePruner(enable_llm=False)
+        segments = [
+            {"start": 2.0, "end": 5.0, "text": "In this video we are going to explore three"},
+            {"start": 6.0, "end": 12.0, "text": "In this video we are going to explore three tips for building great apps."},
+        ]
+        res = pruner.prune(segments, video_duration=15.0)
+        assert res.pruned_takes_count == 1
+        assert len(res.recalibrated_segments) == 1
+        assert "three tips for building great apps" in res.recalibrated_segments[0]["text"]
+
+    def test_recalibrates_word_timestamps(self):
+        from app.ai.video_edit.retake_pruner import RetakePruner
+        pruner = RetakePruner(enable_llm=False)
+        segments = [
+            {"start": 0.0, "end": 3.0, "text": "Oops scratch that"},
+            {
+                "start": 4.0,
+                "end": 6.0,
+                "text": "Final take",
+                "words": [
+                    {"word": "Final", "start": 4.0, "end": 5.0},
+                    {"word": "take", "start": 5.0, "end": 6.0},
+                ],
+            },
+        ]
+        res = pruner.prune(segments, video_duration=8.0)
+        assert res.pruned_takes_count == 1
+        assert len(res.recalibrated_segments) == 1
+        # Word timestamps remapped by -3.0s
+        words = res.recalibrated_segments[0]["words"]
+        assert words[0]["start"] == 1.0
+        assert words[0]["end"] == 2.0
+        assert words[1]["start"] == 2.0
+        assert words[1]["end"] == 3.0
+
+    def test_no_retakes_preserves_all(self):
+        from app.ai.video_edit.retake_pruner import RetakePruner
+        pruner = RetakePruner(enable_llm=False)
+        segments = [
+            {"start": 0.0, "end": 4.0, "text": "First chapter introduces the concept."},
+            {"start": 5.0, "end": 9.0, "text": "Second chapter details the implementation."},
+        ]
+        res = pruner.prune(segments, video_duration=10.0)
+        assert res.pruned_takes_count == 0
+        assert len(res.recalibrated_segments) == 2
+

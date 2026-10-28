@@ -28,6 +28,96 @@ class CaptionStyle:
     max_lines: int = 2
 
 
+NAMED_CAPTION_STYLES: dict[str, CaptionStyle] = {
+    # 1. Viral TikTok / Reels Word-Pop: Big bold Impact, bright yellow pop, centered
+    "viral_pop": CaptionStyle(
+        font_name="Impact",
+        font_size=64,
+        primary_colour="&H00FFFFFF",
+        outline_colour="&H00000000",
+        back_colour="&H00000000",
+        bold=True,
+        outline=3.5,
+        shadow=2.0,
+        alignment=5,        # center of screen
+        margin_v=0,
+        karaoke_colour="&H0000FFFF",  # neon yellow highlight
+        words_per_line=3,   # punchy 3-word chunks
+        max_lines=1,
+    ),
+    # 2. Clean Minimalist Pill Box: Modern dark rounded background box, amber accent
+    "clean_box": CaptionStyle(
+        font_name="Arial",
+        font_size=46,
+        primary_colour="&H00FFFFFF",
+        outline_colour="&H00000000",
+        back_colour="&HA0000000",      # dark pill box
+        bold=True,
+        outline=1.5,
+        shadow=0.0,
+        alignment=2,        # bottom-center
+        margin_v=60,
+        karaoke_colour="&H0000D7FF",  # amber
+        words_per_line=5,
+        max_lines=2,
+    ),
+    # 3. Cyber Neon: Electric pink/cyan glow for podcasts & high energy
+    "cyber_neon": CaptionStyle(
+        font_name="Impact",
+        font_size=62,
+        primary_colour="&H00FFFFFF",
+        outline_colour="&H004B0082",  # deep indigo border
+        back_colour="&H00000000",
+        bold=True,
+        outline=3.0,
+        shadow=2.5,
+        alignment=5,
+        margin_v=0,
+        karaoke_colour="&H00FF00FF",  # magenta / electric pink
+        words_per_line=3,
+        max_lines=1,
+    ),
+    # 4. Cinematic Serif: Elegant Georgia typography, lower-third
+    "cinematic_serif": CaptionStyle(
+        font_name="Georgia",
+        font_size=44,
+        primary_colour="&H00FFFFFF",
+        outline_colour="&H00151515",
+        back_colour="&HB0101010",
+        bold=True,
+        outline=1.8,
+        shadow=1.0,
+        alignment=2,
+        margin_v=50,
+        karaoke_colour="&H0038BDF8",  # sky blue highlight
+        words_per_line=6,
+        max_lines=2,
+    ),
+    # 5. Classic Subtitles: Standard broadcast subtitles
+    "classic_sub": CaptionStyle(
+        font_name="Arial",
+        font_size=42,
+        primary_colour="&H00FFFFFF",
+        outline_colour="&H00000000",
+        back_colour="&H00000000",
+        bold=False,
+        outline=2.0,
+        shadow=1.0,
+        alignment=2,
+        margin_v=35,
+        karaoke_colour="&H0000FFFF",
+        words_per_line=7,
+        max_lines=2,
+    ),
+}
+
+
+def get_caption_style(name: str | None) -> CaptionStyle | None:
+    if not name:
+        return None
+    return NAMED_CAPTION_STYLES.get(name.lower().strip())
+
+
 @dataclass(frozen=True)
 class ColorGrade:
     """FFmpeg eq + optional extras."""

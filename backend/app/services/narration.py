@@ -446,6 +446,7 @@ class NarrationService:
             id=record.id,
             project_id=record.project_id,
             voice_id=record.voice_id,
+            voice_name=voice.name if voice else None,
             source_type=record.source_type,
             narration_style=record.narration_style,
             source_text=record.source_text,

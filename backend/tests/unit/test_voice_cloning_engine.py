@@ -41,10 +41,22 @@ async def test_chatterbox_provider_is_available():
 
 @pytest.mark.asyncio
 async def test_synthesize_cloned_voice():
+    from unittest.mock import AsyncMock, patch
+    from app.ai.voice.schemas import AudioFile
+
     sample_wav = _create_mock_wav(duration_s=0.5, freq_hz=140.0)
-    out_bytes = await synthesize_cloned_voice(
-        text="Testing zero shot voice synthesis.",
-        sample_bytes=sample_wav,
+    mock_audio = AudioFile(
+        data=sample_wav,
+        format="wav",
+        duration_seconds=0.5,
+        content_type="audio/wav",
     )
-    assert len(out_bytes) > 500
-    assert out_bytes[:4] == b"RIFF"
+
+    with patch("app.ai.voice.providers.edge_tts.EdgeTTSProvider.synthesize", new_callable=AsyncMock) as mock_synth:
+        mock_synth.return_value = mock_audio
+        out_bytes = await synthesize_cloned_voice(
+            text="Testing zero shot voice synthesis.",
+            sample_bytes=sample_wav,
+        )
+        assert len(out_bytes) > 500
+        assert out_bytes[:4] == b"RIFF"

@@ -120,7 +120,7 @@ class MotionGraphicsEngine:
             bar_y_expr = f"(h/2)+{title_size // 2 + 8}"
             filters.append(
                 f"drawbox=x=0:y={bar_y_expr}:w=iw:h={bar_h}:"
-                f"color={accent_semi}@1:t=fill:"
+                f"color={accent_semi}:t=fill:"
                 f"enable='between(t,{t_start},{t_end})'"
             )
             filters.append(
@@ -158,11 +158,11 @@ class MotionGraphicsEngine:
 
             filters.append(
                 f"drawbox=x=40:y={box_y}:w={box_w}:h={box_h}:"
-                f"color={box_bg}@1:t=fill:enable='{enable_expr}'"
+                f"color={box_bg}:t=fill:enable='{enable_expr}'"
             )
             filters.append(
                 f"drawbox=x=40:y={box_y}:w=6:h={box_h}:"
-                f"color={accent}@1:t=fill:enable='{enable_expr}'"
+                f"color={accent}:t=fill:enable='{enable_expr}'"
             )
             filters.append(
                 f"drawtext=text='{name_text}'{font_arg}"

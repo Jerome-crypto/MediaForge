@@ -1,4 +1,4 @@
-﻿"""Pydantic schemas for AI video editing."""
+"""Pydantic schemas for AI video editing."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -24,13 +24,22 @@ class MotionGraphicsRequest(SchemaBase):
 
 
 class VideoEditRequest(SchemaBase):
-    asset_id: UUID = Field(description="Source video asset to edit")
+    asset_id: UUID | None = Field(default=None, description="Single source video asset to edit (or first in sequence)")
+    asset_ids: list[UUID] = Field(default_factory=list, description="Ordered list of video clips to stitch into a sequence")
     preset: EditPresetName = Field(description="Style preset to apply")
     remove_silences: bool = Field(default=True, description="Detect and remove silent sections")
+    prune_retakes: bool = Field(
+        default=True,
+        description="AI semantic rough cut: prune false starts, repeated takes, flubs, and bloopers",
+    )
     apply_bg_blur: bool = Field(default=False, description="Blur the background behind subject")
     target_aspect_ratio: AspectRatioOverride | None = Field(
         default=None,
         description="Override preset aspect ratio (16:9 / 9:16 / 1:1)",
+    )
+    caption_style: str | None = Field(
+        default=None,
+        description="Caption animation and typography style: viral_pop | clean_box | cyber_neon | cinematic_serif | classic_sub",
     )
     brand_caption_colour: str | None = Field(
         default=None,
@@ -47,6 +56,10 @@ class VideoEditRequest(SchemaBase):
             "social_hype | calm | emotional | none"
         ),
     )
+    music_volume: float = Field(
+        default=0.38,
+        description="Background music volume under speech (0.15 to 0.70, default 0.38)",
+    )
 
 
 class VideoEditJobResponse(SchemaBase):
@@ -58,6 +71,7 @@ class VideoEditJobResponse(SchemaBase):
     download_url: str | None = None
     processing_seconds: float | None = None
     silences_removed: int = 0
+    retakes_pruned: int = 0
     captions_generated: int = 0
     error_message: str | None = None
     created_at: datetime

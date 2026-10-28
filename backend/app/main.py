@@ -38,6 +38,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         log.info("storage.buckets_ready")
     except Exception:
         log.warning("storage.buckets_init_failed", exc_info=True)
+    # Report available background music tracks — missing files show as absent
+    try:
+        from app.ai.video_edit.music_mixer import MusicMixer, MOOD_TRACKS
+        available = MusicMixer.available_moods()
+        missing = sorted(set(MOOD_TRACKS) - set(available))
+        log.info("music_mixer.startup_check", available=available, missing=missing)
+        if missing:
+            log.warning("music_mixer.tracks_missing", moods=missing)
+    except Exception:
+        pass  # non-fatal — Video Studio still works without music
     yield
     log.info("app.shutdown")
 

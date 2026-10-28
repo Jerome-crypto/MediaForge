@@ -21,8 +21,8 @@ MOOD_TRACKS: dict[str, str] = {
 }
 
 # Volume of the music bed relative to speech (0.0–1.0)
-# 0.12 = ~18dB under speech — clearly audible but not distracting
-DEFAULT_DUCK_VOLUME = 0.12
+# 0.38 = ~-9dB under speech — clearly audible, warm, and engaging without distracting
+DEFAULT_DUCK_VOLUME = 0.38
 
 
 class MusicMixer:
@@ -31,7 +31,7 @@ class MusicMixer:
     for mixing background music under speech with a simple volume duck.
 
     The filter loops the music track to match the video duration and then
-    amix-es at a low volume so speech always sits on top.
+    amix-es at an optimal volume so speech always sits on top clearly.
     """
 
     def get_music_path(self, mood: str) -> Path | None:
@@ -74,7 +74,7 @@ class MusicMixer:
         """
         if not has_speech:
             # No speech audio in source video — background music is the only audio
-            filter_complex = "[1:a]aloop=loop=-1:size=2147483647,volume=0.800[aout]"
+            filter_complex = f"[1:a]aloop=loop=-1:size=2147483647,volume={max(0.6, duck_volume * 2):.3f}[aout]"
             log.info("music_mixer.filter_built_music_only", mood_path=music_path.stem)
             return filter_complex, "[aout]"
 
@@ -87,8 +87,9 @@ class MusicMixer:
             speech_out = "[speech_cut]"
 
         # Loop music + duck volume
+        effective_duck = max(0.15, min(0.80, duck_volume))
         parts.append(
-            f"[1:a]aloop=loop=-1:size=2147483647,volume={duck_volume:.3f}[bg]"
+            f"[1:a]aloop=loop=-1:size=2147483647,volume={effective_duck:.3f}[bg]"
         )
 
         # Loudnorm on speech
@@ -96,11 +97,11 @@ class MusicMixer:
             f"{speech_out}loudnorm=I=-16:TP=-1.5:LRA=11[speech_norm]"
         )
 
-        # Mix speech + background
-        parts.append("[speech_norm][bg]amix=inputs=2:duration=first:dropout_transition=3[aout]")
+        # Mix speech + background (normalize=0 ensures speech volume is not attenuated by amix)
+        parts.append("[speech_norm][bg]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]")
 
         filter_complex = "; ".join(parts)
-        log.info("music_mixer.filter_built", mood_path=music_path.stem, duck_volume=duck_volume)
+        log.info("music_mixer.filter_built", mood_path=music_path.stem, duck_volume=effective_duck)
         return filter_complex, "[aout]"
 
     @staticmethod

@@ -114,7 +114,7 @@ export function VideoEditModal({ asset, onDone, onCancel }: Props) {
   const handleDownload = () => {
     if (!jobResult?.download_url) return;
     const a = document.createElement("a");
-    a.href = jobResult.download_url;
+    a.href = api.resolveMediaUrl(jobResult.download_url);
     a.download = `edited_${selectedPreset}_${asset.original_filename || asset.file_name}`;
     a.click();
   };

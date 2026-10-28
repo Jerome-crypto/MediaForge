@@ -82,6 +82,9 @@ export function VoiceStudio({ navigate }: Props) {
   const [phraseDurations, setPhraseDurations] = useState<number[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [recDuration, setRecDuration] = useState(0);
+  // Ref mirrors recDuration so MediaRecorder.onstop always reads the current
+  // value — state captured in a closure is stale (always 0 at creation time).
+  const recDurationRef = useRef(0);
   const [micError, setMicError] = useState("");
 
   // Session cache for preview URLs — keyed by voice ID
@@ -152,6 +155,8 @@ export function VoiceStudio({ navigate }: Props) {
     try {
       await api.deleteVoice(voiceId);
       setVoices(prev => prev.filter(v => v.id !== voiceId));
+      // Evict stale signed URL so next clone of same ID plays fresh audio
+      previewUrlCache.current.delete(voiceId);
       if (testVoiceId === voiceId) setTestVoiceId(null);
     } catch (e: any) {
       setUploadStatus({ ok: false, msg: e.message || "Failed to delete voice" });
@@ -269,14 +274,20 @@ export function VoiceStudio({ navigate }: Props) {
         const url = URL.createObjectURL(blob);
         // Accumulate this phrase's blob — do NOT wipe previous phrases
         setPhraseBlobs(prev => [...prev, blob]);
-        setPhraseDurations(prev => [...prev, recDuration]);
+        // Read from ref — closure captures a stale recDuration (always 0)
+        setPhraseDurations(prev => [...prev, recDurationRef.current]);
+        recDurationRef.current = 0;
         setRecorder(prev => ({ ...prev, recording: false, audioUrl: url, chunks, stream: null }));
         stream.getTracks().forEach(t => t.stop());
       };
       mr.start();
       setRecorder({ recording: true, mediaRecorder: mr, chunks: [], audioUrl: null, stream });
       setRecDuration(0);
-      timerRef.current = setInterval(() => setRecDuration(d => d + 1), 1000);
+      recDurationRef.current = 0;
+      timerRef.current = setInterval(() => {
+        recDurationRef.current += 1;
+        setRecDuration(d => d + 1);
+      }, 1000);
     } catch (e: any) {
       setMicError("Microphone access denied. Please allow mic access in your browser settings.");
     }
@@ -304,6 +315,7 @@ export function VoiceStudio({ navigate }: Props) {
     setPhraseBlobs([]);
     setPhraseDurations([]);
     setRecDuration(0);
+    recDurationRef.current = 0;
     setMicError("");
   };
 
@@ -341,6 +353,8 @@ export function VoiceStudio({ navigate }: Props) {
       form.append("description", `Voice clone — ${TRAINING_PHRASES.length} training phrases, ${formatDur(totalDuration)} total audio`);
       const newVoice = await api.cloneVoice(form);
       setVoices(prev => [newVoice, ...prev]);
+      // Clear any cached preview URL for this voice ID
+      previewUrlCache.current.delete(newVoice.id);
       const cloningNote = capabilities?.cloning_available
         ? capabilities.cloning_is_free
           ? " (Zero-shot neural cloning active)"
@@ -683,6 +697,8 @@ export function VoiceStudio({ navigate }: Props) {
                     form.append("description", "Uploaded voice sample for zero-shot cloning");
                     const newVoice = await api.cloneVoice(form);
                     setVoices(prev => [newVoice, ...prev]);
+                    // Evict stale signed URL so the new sample plays on first click
+                    previewUrlCache.current.delete(newVoice.id);
                     setUploadStatus({ ok: true, msg: `Voice "${voiceName}" uploaded and cloned successfully!` });
                   } catch (err: any) {
                     setUploadStatus({ ok: false, msg: err.message || "Voice cloning upload failed" });

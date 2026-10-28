@@ -103,6 +103,16 @@ async function request<T>(path: string, options: RequestInit = {}, _retry = true
 }
 
 export const api = {
+  /** Resolve relative storage/media URLs to the proper origin. */
+  resolveMediaUrl(url?: string | null): string {
+    if (!url) return "";
+    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:")) {
+      return url;
+    }
+    const origin = API_BASE.replace(/\/api\/v1\/?$/, "");
+    return `${origin}${url.startsWith("/") ? "" : "/"}${url}`;
+  },
+
   login(email: string, password: string): Promise<TokenResponse> {
     return request<TokenResponse>("/auth/login", {
       method: "POST",
@@ -637,13 +647,17 @@ export const api = {
   },
 
   startAIEdit(payload: {
-    asset_id: string;
+    asset_id?: string;
+    asset_ids?: string[];
     preset: string;
     remove_silences?: boolean;
+    prune_retakes?: boolean;
     apply_bg_blur?: boolean;
     target_aspect_ratio?: string;
     brand_caption_colour?: string;
+    caption_style?: string;
     music_mood?: string;
+    music_volume?: number;
     motion_graphics?: {
       title?: string;
       speaker_name?: string;
@@ -676,6 +690,7 @@ export const api = {
     download_url?: string;
     processing_seconds?: number;
     silences_removed?: number;
+    retakes_pruned?: number;
     captions_generated?: number;
     error_message?: string;
   }> {
@@ -700,6 +715,7 @@ export const api = {
     download_url?: string;
     processing_seconds?: number;
     silences_removed?: number;
+    retakes_pruned?: number;
     captions_generated?: number;
   }> {
     let delay = 3000;

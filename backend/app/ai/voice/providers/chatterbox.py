@@ -133,5 +133,21 @@ class ChatterboxProvider(VoiceProvider):
 
     @classmethod
     def is_available(cls) -> bool:
-        """Zero-shot voice cloning is always available via the native cloning engine."""
-        return True
+        """True if Chatterbox HTTP server is configured, OR if the native
+        numpy + FFmpeg zero-shot cloning DSP engine is available on this host."""
+        from app.core.config import get_settings
+        # Prefer the configured HTTP server when explicitly set
+        if get_settings().chatterbox_base_url:
+            return True
+        # Verify native fallback dependencies: numpy + FFmpeg must both exist
+        try:
+            import numpy  # noqa: F401
+            import subprocess as _sp
+            result = _sp.run(
+                ["ffmpeg", "-version"],
+                capture_output=True,
+                timeout=3,
+            )
+            return result.returncode == 0
+        except Exception:
+            return False
